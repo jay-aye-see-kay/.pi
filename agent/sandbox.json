@@ -9,6 +9,7 @@
       "/private/tmp/claude",
       "/private/var/run/nix-daemon.socket",
       "~/Library/Application Support/rex",
+      "~/repos",
       "~/tmp",
       "~/work"
     ],
@@ -147,6 +148,7 @@
       "~/hotel",
       "~/nixfiles",
       "~/obsidian",
+      "~/repos",
       "~/tmp",
       "~/work"
     ],
@@ -183,6 +185,7 @@
       "~/code/dumpbox",
       "~/go",
       "~/hotel",
+      "~/repos",
       "~/tmp",
       "~/work"
     ],
