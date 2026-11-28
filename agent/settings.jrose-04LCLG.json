@@ -1,15 +1,16 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.7.0",
   "theme": "light",
   "defaultProvider": "github-copilot",
-  "defaultModel": "gemini-4-neon",
+  "defaultModel": "claude-opus-5.5",
   "defaultThinkingLevel": "medium",
   "enabledModels": [
     "github-copilot/claude-opus-5.5",
     "github-copilot/gpt-6.1-sol",
     "github-copilot/gemini-4-neon",
-    "anthropic/claude-fable-5-2"
+    "anthropic/claude-fable-5-2",
+    "anthropic/claude-opus-5-5"
   ],
   "subagentModels": {
     "github-copilot/gpt-6-luna": "default. fast, cheap. scoped grunt work: search/locate, single-fact lookups, summarising logs or diffs, mechanical edits, running tests and triaging. keep tasks tight.",
