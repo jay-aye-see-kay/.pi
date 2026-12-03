@@ -8,7 +8,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // Snapshot of each key's original state so /quiet-warnings can restore it.
-const originals = new Map<string, string | undefined>();
+// Kept on globalThis: /reload re-evaluates this module but process.env keeps
+// our changes, so a module-level map would snapshot our own values.
+const ORIGINALS = Symbol.for("pi.quiet-warnings.originals");
+const g = globalThis as { [ORIGINALS]?: Map<string, string | undefined> };
+const originals = (g[ORIGINALS] ??= new Map<string, string | undefined>());
 
 function remember(key: string) {
   if (!originals.has(key)) originals.set(key, process.env[key]);
@@ -23,7 +27,8 @@ function apply() {
   process.env.PYTHONWARNINGS ??= "ignore";
   // Ruby. Append so we don't clobber existing RUBYOPT flags.
   remember("RUBYOPT");
-  process.env.RUBYOPT = `${process.env.RUBYOPT ?? ""} -W0`.trim();
+  const rubyopt = process.env.RUBYOPT ?? "";
+  if (!/(^|\s)-W0(\s|$)/.test(rubyopt)) process.env.RUBYOPT = `${rubyopt} -W0`.trim();
 }
 
 function restore() {
