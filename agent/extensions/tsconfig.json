@@ -7,7 +7,6 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "baseUrl": ".",
     "paths": {
       "@earendil-works/pi-coding-agent": [
         "../../../.npm-global/lib/node_modules/@earendil-works/pi-coding-agent/dist/index.d.ts"
