@@ -204,6 +204,26 @@ async function resetSandbox(): Promise<void> {
 }
 
 /**
+ * The sandbox proxy URL carries credentials (`http://srt.<cmd>:<token>@localhost:<port>`),
+ * which DuckDB can't parse ("Failed to parse http_proxy ... into a host and port", still
+ * true in v2.0.1), so every DuckDB HTTP request fails. This shell function hides the
+ * proxy env from DuckDB and passes the same proxy through its own settings instead.
+ * The username is percent-encoded in the URL; clients decode it before sending.
+ * Prepended to every sandboxed command: violations are attributed by commandId,
+ * not by command text, so the extra text doesn't affect violation reporting.
+ */
+const DUCKDB_PROXY_SHIM = `duckdb() {
+	local p="\${HTTPS_PROXY:-\${HTTP_PROXY:-}}"
+	case "$p" in http://*:*@*) ;; *) command duckdb "$@"; return ;; esac
+	p="\${p#http://}"
+	local auth="\${p%@*}"
+	local user="\${auth%%:*}" pass="\${auth#*:}"
+	user="$(printf '%b' "\${user//%/\\\\x}")"
+	env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \\
+		duckdb -cmd "SET http_proxy='\${p##*@}'; SET http_proxy_username='\${user}'; SET http_proxy_password='\${pass}';" "$@"
+}`;
+
+/**
  * `commandId` keys the library's violation store: violations observed while the
  * wrapped command runs are retrievable via getViolationsForCommand(commandId).
  * Must be unique per invocation, or a rerun inherits earlier violations.
@@ -214,7 +234,7 @@ function sandboxedBashOps(shellPath: string | undefined, commandId: string): Bas
 			if (!existsSync(cwd)) throw new Error(`Working directory does not exist: ${cwd}`);
 			const { shell, args } = getShellConfig(shellPath);
 			const generation = sandboxGeneration;
-			const wrapped = await SandboxManager.wrapWithSandbox(command, undefined, undefined, undefined, { commandId });
+			const wrapped = await SandboxManager.wrapWithSandbox(`${DUCKDB_PROXY_SHIM}\n${command}`, undefined, undefined, undefined, { commandId });
 			// The sandbox isolates network via an HTTP(S) proxy (HTTPS_PROXY). Node's
 			// fetch/undici ignores that proxy unless NODE_USE_ENV_PROXY=1, so Node-based
 			// CLIs (npx tools, node scripts) get EPERM. Opt them into the proxy here.
