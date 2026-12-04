@@ -275,15 +275,14 @@ export default function (pi: ExtensionAPI) {
 
 	const namespace = {
 		name: "aws",
-		description: "AWS access with the read-only profiles imds-broker approves",
+		// Listed in the codemode tool's description; instructions are only read through describeNamespace().
+		description:
+			"AWS access (AWS CLI, SDKs, DuckDB S3) with the read-only profiles imds-broker approves. " +
+			"Plain bash has no AWS credentials: use aws_bash for anything that calls AWS.",
 		instructions: [
-			"aws_profiles() lists the approved profiles with their account IDs.",
-			"aws_bash({ profile, command, timeout? }) runs command in the sandboxed bash tool with AWS credentials for that profile:",
-			"the AWS CLI and SDKs, DuckDB's credential_chain and scripts all work. profile is a profile name or an account ID.",
 			"AWS_REGION and AWS_DEFAULT_REGION are set; pass region to use another one.",
 			`timeout defaults to ${DEFAULT_TIMEOUT_S}s; raise it for long queries.`,
 			"The server for a profile starts on first use (a second or two) and is reused; nothing needs stopping.",
-			"Never print credentials (no `aws configure export-credentials`, no `env`).",
 			"Prefer one call that does more (CloudWatch Logs Insights over many log groups, `--output json` and parse it) over many small calls.",
 		].join("\n"),
 	};
@@ -297,7 +296,9 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "aws_profiles",
 		label: "aws profiles",
-		description: "List the AWS profiles imds-broker approves, with their account IDs.",
+		description:
+			"List the AWS profiles imds-broker approves, with their account IDs. " +
+			"aws_bash takes either a profile name or an account ID, so call this only to find or check one.",
 		exposure: "codemode",
 		namespace,
 		annotations: { readOnlyHint: true, openWorldHint: false },
@@ -319,6 +320,9 @@ export default function (pi: ExtensionAPI) {
 		label: "aws bash",
 		description:
 			"Run a bash command (sandboxed, like the bash tool) with AWS credentials for an approved profile. " +
+			"Plain bash has no AWS credentials, so use this for anything that calls AWS: the AWS CLI, SDKs and scripts, " +
+			"and DuckDB S3 reads with CREATE SECRET (TYPE s3, PROVIDER credential_chain). " +
+			"Never print credentials (no `aws configure export-credentials`, no `env`). " +
 			"The result is the bash tool's result plus the profile, account and region the command ran against.",
 		exposure: "codemode",
 		namespace,
