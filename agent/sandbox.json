@@ -91,7 +91,9 @@
       "api.media.atlassian.com",
       "www.nixsearch.com",
       "169.254.169.254",
-      "extensions.duckdb.org"
+      "extensions.duckdb.org",
+      "go.dev",
+      "nodejs.org"
     ],
     "deniedDomains": []
   },
