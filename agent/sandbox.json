@@ -90,7 +90,8 @@
       "content-types-prompts.prod-east.frontend.public.atl-paas.net",
       "api.media.atlassian.com",
       "www.nixsearch.com",
-      "169.254.169.254"
+      "169.254.169.254",
+      "extensions.duckdb.org"
     ],
     "deniedDomains": []
   },
