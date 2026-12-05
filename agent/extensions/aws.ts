@@ -19,12 +19,23 @@
  * can find it on 127.0.0.1 and use it unauthenticated. The profiles are read-only, and the
  * instructions ask the model not to print credentials, but that is a request, not a control.
  *
+ * Login: profiles whose credential_process is Granted's (`granted credential-process`) are logged in
+ * automatically. Before starting a server, and before every command, the extension runs
+ * `granted credential-process --profile <p> --auto-login` itself (in pi's process, outside the
+ * sandbox). That's a keychain read when the SSO session is valid; when it has expired, Granted opens
+ * the browser for SSO and waits for the user. The serve process can't do this: its credential_process
+ * has no --auto-login, and it only refreshes lazily inside an IMDS request, which the AWS CLI gives
+ * up on after ~1s. The preflight also refreshes Granted's cached role credentials when they're within
+ * --window of expiring, so the server's next refresh finds fresh ones. Preflights run one at a time,
+ * so several profiles sharing one expired SSO session open one browser login, not several.
+ *
  * Does nothing when `imds-broker` is not on PATH.
  */
 
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { accessSync, constants as fsConstants } from "node:fs";
+import { accessSync, constants as fsConstants, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { Type } from "typebox";
 
@@ -32,6 +43,12 @@ const BIN = "imds-broker";
 const READY_TIMEOUT_MS = 30_000;
 const DEFAULT_TIMEOUT_S = 60;
 const READY_LINE = /msg="IMDS server listening" url=(\S+)/;
+// Long enough for a browser SSO login; a valid session returns in well under a second.
+const LOGIN_TIMEOUT_MS = 5 * 60_000;
+// Granted refreshes cached role credentials expiring within this window, so commands up to about
+// this long don't hit a refresh mid-command.
+const GRANTED_WINDOW = "20m";
+const NEEDS_LOGIN = /granted sso login|please login|token.*expired|InvalidGrant|UnauthorizedException/i;
 
 type Json = NonNullable<AgentToolResult<unknown>["structuredContent"]>;
 // structuredContent as plain JSON, without undefined fields.
@@ -100,6 +117,31 @@ function stripAnsi(s: string): string {
 	return s.replace(/\x1b\[[0-9;]*m/g, "");
 }
 
+// The profile's credential_process from the AWS config, read from pi's process (outside the sandbox).
+function credentialProcess(profile: string): string | undefined {
+	let text: string;
+	try {
+		text = readFileSync(process.env.AWS_CONFIG_FILE || join(homedir(), ".aws", "config"), "utf8");
+	} catch {
+		return undefined;
+	}
+	let inSection = false;
+	for (const raw of text.split("\n")) {
+		const line = raw.trim();
+		const header = /^\[(?:profile\s+)?(.+?)\s*\]$/.exec(line);
+		if (header) {
+			inSection = header[1] === profile;
+			continue;
+		}
+		if (!inSection) continue;
+		const kv = /^credential_process\s*=\s*(.+)$/.exec(line);
+		if (kv) return kv[1].trim();
+	}
+	return undefined;
+}
+
+const usesGranted = (profile: string) => /(^|[/\s])granted\s+credential-process\b/.test(credentialProcess(profile) ?? "");
+
 function listProfiles(signal?: AbortSignal): Promise<Profile[]> {
 	return new Promise((resolve, reject) => {
 		execFile(BIN, ["profiles"], { signal, timeout: 15_000 }, (err, stdout, stderr) => {
@@ -148,6 +190,54 @@ export default function (pi: ExtensionAPI) {
 
 	const servers = new Map<string, Server>();
 	let profilesCache: Profile[] | undefined;
+
+	type Notify = (msg: string, level?: "info" | "warning" | "error") => void;
+
+	// One preflight at a time (see the header comment).
+	let loginQueue: Promise<unknown> = Promise.resolve();
+	function ensureLogin(profile: Profile, signal: AbortSignal | undefined, notify: Notify): Promise<void> {
+		if (!usesGranted(profile.name)) return Promise.resolve();
+		const run = loginQueue.then(() => grantedPreflight(profile, signal, notify));
+		loginQueue = run.catch(() => {});
+		return run;
+	}
+
+	function grantedPreflight(profile: Profile, signal: AbortSignal | undefined, notify: Notify): Promise<void> {
+		return new Promise((resolve, reject) => {
+			if (signal?.aborted) return reject(new Error("aborted"));
+			const args = ["credential-process", "--profile", profile.name, "--window", GRANTED_WINDOW, "--auto-login"];
+			// stdout carries the credentials: never read it.
+			const child = spawn("granted", args, { stdio: ["ignore", "ignore", "pipe"] });
+			let stderr = "";
+			let told = false;
+			// A valid session answers fast; if it hasn't, Granted is waiting on a browser login.
+			const slow = setTimeout(() => {
+				told = true;
+				notify(`AWS SSO login needed for ${profile.name}: finish it in the browser window Granted opened.`, "warning");
+			}, 3_000);
+			const timer = setTimeout(() => child.kill("SIGTERM"), LOGIN_TIMEOUT_MS);
+			const onAbort = () => child.kill("SIGTERM");
+			signal?.addEventListener("abort", onAbort, { once: true });
+			child.stderr!.setEncoding("utf8");
+			child.stderr!.on("data", (c: string) => {
+				stderr = (stderr + c).slice(-4000);
+			});
+			const done = (err?: Error) => {
+				clearTimeout(slow);
+				clearTimeout(timer);
+				signal?.removeEventListener("abort", onAbort);
+				if (err) return reject(err);
+				if (told) notify(`AWS SSO login for ${profile.name} done.`, "info");
+				resolve();
+			};
+			child.on("error", (e) => done(new Error(`granted credential-process for ${profile.name} failed to start: ${e.message}`)));
+			child.on("exit", (code, sig) => {
+				if (code === 0) return done();
+				const why = signal?.aborted ? "aborted" : sig ? `killed (${sig}), login not finished within ${LOGIN_TIMEOUT_MS / 60_000} min` : `exit ${code}`;
+				done(new Error(`AWS login for ${profile.name} failed (${why}).\n${stripAnsi(stderr).trim().split("\n").slice(-8).join("\n")}`));
+			});
+		});
+	}
 
 	async function resolveProfile(ref: string, signal?: AbortSignal): Promise<Profile> {
 		const find = (list: Profile[]) => {
@@ -233,6 +323,19 @@ export default function (pi: ExtensionAPI) {
 
 	function tail(server: Server): string {
 		return server.stderr.filter((l) => l.trim()).slice(-10).join("\n");
+	}
+
+	// session(), with one retry after a login if the server failed for want of one (e.g. the SSO
+	// session expired between the preflight and serve's own startup check).
+	async function sessionWithLogin(profile: Profile, region: string | undefined, signal: AbortSignal | undefined, notify: Notify): Promise<Server> {
+		await ensureLogin(profile, signal, notify);
+		try {
+			return await session(profile, region);
+		} catch (e) {
+			if (!usesGranted(profile.name) || !NEEDS_LOGIN.test(String(e))) throw e;
+			await ensureLogin(profile, signal, notify);
+			return session(profile, region);
+		}
 	}
 
 	async function session(profile: Profile, region: string | undefined): Promise<Server> {
@@ -348,7 +451,11 @@ export default function (pi: ExtensionAPI) {
 				throw new Error("aws_bash runs commands through the bash tool, which is not active in this session.");
 			}
 			const profile = await resolveProfile(params.profile, signal);
-			const server = await session(profile, params.region);
+			const notify: Notify = (msg, level = "info") => {
+				if (ctx.hasUI) ctx.ui.notify(msg, level);
+				onUpdate?.({ content: [{ type: "text", text: msg }], details: undefined });
+			};
+			const server = await sessionWithLogin(profile, params.region, signal, notify);
 			const region = server.region ?? params.region;
 
 			const env = [
