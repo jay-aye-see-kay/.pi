@@ -53,6 +53,14 @@
       "description": "Lakeview MCP (development) - Culture Amp engineering data (PRs, code review, Buildkite builds/jobs, Claude Code usage; describe_engineering_data, query_engineering_data) plus package docs, engineering standards and tech radar",
       "url": "https://concierge.usw2.dev-us.cultureamp.io/mcp/lakeview",
       "enabled": false
+    },
+    "gemini": {
+      "description": "Not for direct use: backend for the generate_image tool",
+      "url": "https://concierge.usw2.dev-us.cultureamp.io/mcp/gemini",
+      "exposure": "hidden",
+      "toolExposure": {
+        "generate_image": "codemode"
+      }
     }
   }
 }
