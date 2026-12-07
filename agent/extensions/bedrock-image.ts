@@ -69,6 +69,8 @@ const MODEL: Record<Exclude<Op, "upscale"> | `upscale-${Upscale}`, string> = {
 
 const NEEDS_PROMPT = new Set<string>(["inpaint", "search-replace", "search-recolor", "sketch", "structure", "style-guide", "upscale-detail", "upscale-creative"]);
 
+const NO_NEGATIVE = new Set<string>(["erase", "remove-background", "outpaint", "upscale-fast"]);
+
 const INPUT_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 const MIME: Record<Format, string> = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" };
 const EXT: Record<Format, string> = { png: "png", jpeg: "jpg", webp: "webp" };
@@ -189,7 +191,9 @@ export default function (pi: ExtensionAPI) {
 					"search-replace: replace the object named in `search` with prompt; no mask needed. " +
 					"search-recolor: recolour the object named in `search` as prompt describes. " +
 					"remove-background: transparent PNG of the subject. " +
-					"outpaint: extend the canvas by `outpaint` px per side; prompt optional. " +
+					"outpaint: extend the canvas by `outpaint` px per side. Extend one or two sides per call, about 100-200 px each, and chain calls " +
+					"(left, then right, then up+down); all four sides at once tends to paint a frame, mat or blank paper margin. Prompt with " +
+					"the scene's content (what is beyond the edges), not the medium: words like 'watercolor painting' invite paper borders. " +
 					"sketch: line drawing -> finished image from prompt. " +
 					"structure: keep the input's layout and edges, new content from prompt. " +
 					"style-guide: new image from prompt in the input's style. " +
@@ -235,7 +239,7 @@ export default function (pi: ExtensionAPI) {
 						"style-guide (style closeness), style-transfer (composition kept), outpaint and detail/creative upscale (lower adds more new detail)",
 				}),
 			),
-			negative_prompt: Type.Optional(Type.String({ description: "What not to show" })),
+			negative_prompt: Type.Optional(Type.String({ description: "What not to show (not for erase, remove-background, outpaint or fast upscale)" })),
 			seed: Type.Optional(Type.Number({ description: "Reuse a result's seed to reproduce or make small variations" })),
 			format: Type.Optional(
 				Type.Union([Type.Literal("png"), Type.Literal("jpeg"), Type.Literal("webp")], {
@@ -282,7 +286,10 @@ export default function (pi: ExtensionAPI) {
 			if (p.style_image) body.style_image = await load(p.style_image, "style_image");
 			if (p.prompt) body.prompt = p.prompt;
 			if (p.search) body[p.op === "search-recolor" ? "select_prompt" : "search_prompt"] = p.search;
-			if (p.negative_prompt && key !== "remove-background" && key !== "upscale-fast" && key !== "erase") body.negative_prompt = p.negative_prompt;
+			if (p.negative_prompt) {
+				if (NO_NEGATIVE.has(key)) throw new Error(`${key} doesn't take negative_prompt; describe what to show in prompt instead`);
+				body.negative_prompt = p.negative_prompt;
+			}
 			if (p.seed !== undefined && key !== "remove-background" && key !== "upscale-fast") body.seed = p.seed;
 			if (p.op === "outpaint") for (const [side, v] of Object.entries(p.outpaint ?? {})) if (v) body[side] = clamp(Math.round(v), 0, 2000);
 			if (p.strength !== undefined) {
