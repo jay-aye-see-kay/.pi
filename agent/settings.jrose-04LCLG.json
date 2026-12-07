@@ -16,7 +16,7 @@
     "github-copilot/gpt-6-luna": "default. fast, cheap. scoped grunt work: search/locate, single-fact lookups, summarising logs or diffs, mechanical edits, running tests and triaging. keep tasks tight.",
     "github-copilot/gpt-6.1-terra": "mid tier, fast. more than a lookup but not top-model-hard: multi-step exploration, moderate refactors, code review on a contained change, digesting a big artifact. escalate to opus/sol only if it struggles.",
     "github-copilot/claude-opus-5.5": "top tier for open-ended hard problems: gnarly debugging, design tradeoffs, reviewing a diff for failure cases, judgement on underspecified questions. broad reasoner. slow, expensive.",
-    "github-copilot/gpt-6.1-sol": "top tier for well-specified hard work: large systematic refactors, exhaustive multi-file search, precise spec-driven implementation. terse, literal, methodical. pick over opus when the task is clearly defined but big or fiddly."
+    "github-copilot/gemini-4-neon": "top tier, similar quality to opus 5.5 but different model family and 'personality' so good for reviews and second opinions"
   },
   "skills": [
     "~/.claude/skills"
