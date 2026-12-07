@@ -30,7 +30,6 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
 
@@ -69,25 +68,6 @@ function loadConfig(): Config {
 	} catch {
 		return {};
 	}
-}
-
-/** `granted_sso_account_id` per profile from the AWS config file (best effort, for display). */
-function accountIds(): Map<string, string> {
-	const ids = new Map<string, string>();
-	let text: string;
-	try {
-		text = readFileSync(process.env.AWS_CONFIG_FILE || join(homedir(), ".aws", "config"), "utf8");
-	} catch {
-		return ids;
-	}
-	let profile: string | undefined;
-	for (const line of text.split("\n")) {
-		const section = /^\s*\[(?:profile\s+)?([^\]]+)\]/.exec(line);
-		if (section) profile = section[1].trim();
-		const id = /^\s*granted_sso_account_id\s*=\s*(\S+)/.exec(line);
-		if (id && profile) ids.set(profile, id[1]);
-	}
-	return ids;
 }
 
 function granted(profile: string, signal?: AbortSignal): Promise<Credentials> {
@@ -159,8 +139,6 @@ export default function (pi: ExtensionAPI) {
 	if (profiles.length === 0) return;
 
 	const defaultRegion = config.region ?? DEFAULT_REGION;
-	const ids = accountIds();
-	const profileList = profiles.map((p) => (ids.has(p) ? `${p} (account ${ids.get(p)})` : p)).join(", ");
 
 	pi.registerTool({
 		name: "aws_bash",
@@ -169,9 +147,9 @@ export default function (pi: ExtensionAPI) {
 			"Run a bash command (sandboxed, like the bash tool) with AWS credentials for an approved read-only profile. " +
 			"Plain bash has no AWS credentials, so use this for anything that calls AWS: the AWS CLI, SDKs and scripts, " +
 			"and DuckDB S3 reads with CREATE SECRET (TYPE s3, PROVIDER credential_chain). " +
-			`Profiles: ${profileList}. ` +
+			`Profiles: ${profiles.join(", ")}. ` +
 			"Never print credentials (no `aws configure export-credentials`, no `env`). " +
-			"The result is the bash tool's result plus the profile, account and region the command ran against.",
+			"The result is the bash tool's result plus the profile and region the command ran against.",
 		exposure: "codemode",
 		namespace: {
 			name: "aws",
@@ -199,7 +177,6 @@ export default function (pi: ExtensionAPI) {
 			exit_code: Type.Number(),
 			wall_time_seconds: Type.Number(),
 			profile: Type.String(),
-			account_id: Type.Optional(Type.String()),
 			region: Type.String(),
 		}),
 		async execute(_id, params, signal, onUpdate, ctx) {
@@ -229,7 +206,7 @@ export default function (pi: ExtensionAPI) {
 					const text = outcome.result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
 					throw new Error(text || "bash failed");
 				}
-				const out = { ...bash, profile: params.profile, account_id: ids.get(params.profile), region };
+				const out = { ...bash, profile: params.profile, region };
 				return {
 					content: outcome.result.content,
 					structuredContent: toJson(out),
