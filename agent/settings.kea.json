@@ -1,9 +1,9 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.7.0",
+  "lastChangelogVersion": "1.9.0",
   "theme": "light",
   "defaultProvider": "opencode-go",
-  "defaultModel": "glm-5.3-flash",
+  "defaultModel": "glm-5.4",
   "defaultThinkingLevel": "high",
   "subagentModels": {
     "opencode-go/glm-5.3-flash": "good fast all-rounder, the workhorse",
