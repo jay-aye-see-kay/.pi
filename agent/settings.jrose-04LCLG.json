@@ -19,7 +19,8 @@
     "github-copilot/gemini-4-neon": "top tier, similar quality to opus 5.5 but different model family and 'personality' so good for reviews and second opinions"
   },
   "skills": [
-    "~/.claude/skills"
+    "~/.claude/skills",
+    "!~/.claude/skills/synced/**"
   ],
   "quietStartup": true,
   "warnings": {
