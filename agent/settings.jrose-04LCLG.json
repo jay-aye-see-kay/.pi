@@ -1,9 +1,9 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.8.0",
+  "lastChangelogVersion": "1.9.0",
   "theme": "light",
-  "defaultProvider": "anthropic",
-  "defaultModel": "claude-opus-5-5",
+  "defaultProvider": "github-copilot",
+  "defaultModel": "claude-opus-5.5",
   "defaultThinkingLevel": "medium",
   "enabledModels": [
     "github-copilot/claude-opus-5.5",

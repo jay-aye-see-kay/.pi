@@ -169,6 +169,7 @@
       "~/.cache/pre-commit",
       "~/.cache/prek",
       "~/.cache/uv",
+      "~/.config/pup",
       "~/.duckdb",
       "~/.gradle",
       "~/.local/bin/tark",
