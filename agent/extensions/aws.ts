@@ -25,16 +25,17 @@
 
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Type } from "typebox";
-import { type Credentials, granted } from "./lib/granted";
 
 const DEFAULT_REGION = "us-west-2";
 const DEFAULT_TIMEOUT_S = 60;
+const LOGIN_TIMEOUT_MS = 5 * 60_000;
 const ROLE_NAME = "pi-aws";
 
 // Clear credential sources SDKs try before IMDS so the served credentials are always used.
@@ -54,12 +55,33 @@ interface Config {
 	allowedProfiles?: string[];
 }
 
+interface Credentials {
+	AccessKeyId: string;
+	SecretAccessKey: string;
+	SessionToken?: string;
+	Expiration?: string;
+}
+
 function loadConfig(): Config {
 	try {
 		return JSON.parse(readFileSync(join(getAgentDir(), "aws.json"), "utf8")) as Config;
 	} catch {
 		return {};
 	}
+}
+
+function granted(profile: string, signal?: AbortSignal): Promise<Credentials> {
+	const args = ["credential-process", "--auto-login", "--profile", profile];
+	return new Promise((resolve, reject) => {
+		execFile("granted", args, { signal, timeout: LOGIN_TIMEOUT_MS }, (err, stdout, stderr) => {
+			if (err) return reject(new Error(`granted credential-process failed for ${profile}: ${(stderr || err.message).replace(/\x1b\[[0-9;]*m/g, "").trim()}`));
+			try {
+				resolve(JSON.parse(stdout) as Credentials);
+			} catch (e) {
+				reject(new Error(`granted credential-process returned invalid JSON: ${e}`));
+			}
+		});
+	});
 }
 
 /** Minimal IMDSv2: token handshake plus the two credential endpoints SDKs use. */
