@@ -1,7 +1,7 @@
 /**
  * Stability AI image editing on Amazon Bedrock for codemode scripts:
  * `edit_image({ op, image, prompt?, ... })` resolves to `{ op, model, mimeType, width, height, image, path?, seed?, preview? }`;
- * show it with `image(result.image)`. Same shape as `generate_image` (gemini-image.ts), so results chain.
+ * show it with `image(result.image)`.
  *
  * Config: `bedrockProfile` in `~/.pi/agent/aws.json` (gitignored, sandbox denyWrite), e.g.
  *   { "bedrockProfile": "my-account/BedrockRole" }
@@ -172,12 +172,12 @@ export default function (pi: ExtensionAPI) {
 		label: "edit image",
 		description:
 			"Precise edits of existing images (Stability AI on Bedrock): masks, object search, background removal, " +
-			"outpainting, sketch/structure control, style, and upscaling. Use generate_image to create images or for " +
+			"outpainting, sketch/structure control, style, and upscaling. Use the gemini MCP's generate_image to create images or for " +
 			"free-form edits described in words; use this when the edit must leave the rest of the image untouched, " +
 			"needs a mask or transparency, or the image is large. " +
 			"Resolves to `{ op, model, mimeType, width, height, image, path?, seed?, preview? }`; show it with `image(result.image)`. " +
 			"Results over 2048 px are saved to `path` (out, else a temp file) and `image` is a smaller JPEG preview (`preview: true`). " +
-			"Chain edits by passing a previous `path` (from out, image()'s printed path, or generate_image's out).",
+			"Chain edits by passing a previous `path` (from out or image()'s printed path).",
 		exposure: "codemode",
 		namespace: {
 			name: "bedrock_image",

@@ -55,12 +55,8 @@
       "enabled": false
     },
     "gemini": {
-      "description": "Not for direct use: backend for the generate_image tool",
-      "url": "https://concierge.usw2.dev-us.cultureamp.io/mcp/gemini",
-      "exposure": "hidden",
-      "toolExposure": {
-        "generate_image": "codemode"
-      }
+      "description": "Gemini image gen/edit (default gemini-nano-banana-3). Show: image(await tools.fetch_image({ url: (await tools.mcp__gemini__generate_image({ prompt })).structuredContent.url })). To edit, pass images: [{ mimeType, data }]. Billed per call.",
+      "url": "https://concierge.usw2.dev-us.cultureamp.io/mcp/gemini"
     }
   }
 }
