@@ -13,11 +13,15 @@
 	name = Jack Rose
 	email = user@jackrose.co.nz
 
-[credential "https://github.com"]
-	# Empty value first resets any inherited helpers (the system gitconfig sets
-	# credential.helper=osxkeychain, which can't write to the sandbox-blocked
-	# keychain and prints a harmless-but-noisy `failed to store` error).
+[credential]
+	# Empty value resets the helpers inherited from the system gitconfig
+	# (credential.helper=osxkeychain) for every URL. The keychain is blocked in
+	# the sandbox, so osxkeychain prints `fatal: failed to store: -60008`. That
+	# hits more than github.com: git also "approves" the sandbox proxy's creds
+	# (user:pass in HTTPS_PROXY, http://localhost:<port>) after each request.
 	helper = ""
+
+[credential "https://github.com"]
 	helper = !gh auth git-credential
 
 # Personal repos use a personal-account PAT instead of the cultureamp token.
