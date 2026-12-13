@@ -45,6 +45,11 @@
     "superlogical": {
       "url": "https://www.superlogical.com/rex/community-mcp"
     },
+    "agentsview": {
+      "description": "agentsview — read-only search/read of past AI agent sessions (pi, Claude, Codex…): prior work, \"have we solved this before\", tool calls, edited files, usage/cost. Start with agentsview_skills({name: \"agentsview-finding-history\"}) for the workflow.",
+      "command": "agentsview",
+      "args": ["mcp"]
+    },
     "lakeview": {
       "description": "Lakeview MCP - Culture Amp engineering data (PRs, code review, Buildkite builds/jobs, Claude Code usage; describe_engineering_data, query_engineering_data) plus package docs, engineering standards and tech radar",
       "url": "https://concierge.meta.cultureamp.io/mcp/lakeview"
