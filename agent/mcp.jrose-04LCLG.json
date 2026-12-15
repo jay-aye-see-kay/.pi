@@ -56,8 +56,8 @@
     },
     "lakeview-dev": {
       "description": "Lakeview MCP (development) - Culture Amp engineering data (PRs, code review, Buildkite builds/jobs, Claude Code usage; describe_engineering_data, query_engineering_data) plus package docs, engineering standards and tech radar",
-      "url": "https://concierge.usw2.dev-us.cultureamp.io/mcp/lakeview",
-      "enabled": false
+      "url": "https://concierge.usw2.dev-us.cultureamp.io/mcp/lakeview?target=jack",
+      "enabled": true
     },
     "gemini": {
       "description": "Gemini image gen/edit (default gemini-nano-banana-3). Show: image(await tools.fetch_image({ url: (await tools.mcp__gemini__generate_image({ prompt })).structuredContent.url })). To edit, pass images: [{ mimeType, data }]. Billed per call.",
