@@ -8,6 +8,7 @@
       "/nix/var/nix/daemon-socket",
       "/private/tmp/claude",
       "/private/var/run/nix-daemon.socket",
+      "~/.lima/docker/sock/docker.sock",
       "~/Library/Application Support/rex",
       "~/repos",
       "~/tmp",

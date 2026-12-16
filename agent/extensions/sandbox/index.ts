@@ -239,6 +239,9 @@ function sandboxedBashOps(shellPath: string | undefined, commandId: string): Bas
 			// fetch/undici ignores that proxy unless NODE_USE_ENV_PROXY=1, so Node-based
 			// CLIs (npx tools, node scripts) get EPERM. Opt them into the proxy here.
 			const childEnv = { ...(env ?? process.env) };
+			// Share the daemon via DOCKER_HOST, but keep Docker CLI and Buildx state
+			// in the writable sandbox area rather than the host's ~/.docker.
+			childEnv.DOCKER_CONFIG = join(homedir(), "tmp", "pi-docker-config");
 			if (childEnv.NODE_USE_ENV_PROXY === undefined) childEnv.NODE_USE_ENV_PROXY = "1";
 			try {
 				return await new Promise((resolvePromise, reject) => {
