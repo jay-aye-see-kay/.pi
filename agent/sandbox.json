@@ -94,7 +94,8 @@
       "169.254.169.254",
       "extensions.duckdb.org",
       "go.dev",
-      "nodejs.org"
+      "nodejs.org",
+      "auth.docker.io"
     ],
     "deniedDomains": []
   },

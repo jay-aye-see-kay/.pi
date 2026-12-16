@@ -20,6 +20,10 @@
       "description": "Atlassian hosted MCP — Jira and Confluence (Culture Amp)",
       "url": "https://mcp.atlassian.com/v2/mcp"
     },
+    "buildkite": {
+      "description": "Buildkite (read-only) — inspect Culture Amp pipelines, builds, jobs, logs and artifacts",
+      "url": "https://mcp.buildkite.com/mcp/readonly"
+    },
     "miro": {
       "description": "Miro hosted MCP — read, build, and comment on Miro boards",
       "url": "https://mcp.miro.com/"
