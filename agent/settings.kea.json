@@ -14,7 +14,7 @@
     "showTerminalProgress": true
   },
   "collapseChangelog": true,
-  "tuiMode": "regular",
+  "tuiMode": "fullscreen",
   "treeFilterMode": "no-tools",
   "sessionTitle": {
     "model": "opencode-go/claude-haiku-5.5"

@@ -30,7 +30,7 @@
     "showTerminalProgress": true
   },
   "collapseChangelog": true,
-  "tuiMode": "regular",
+  "tuiMode": "fullscreen",
   "treeFilterMode": "no-tools",
   "sessionTitle": {
     "model": "github-copilot/claude-haiku-5.5"
