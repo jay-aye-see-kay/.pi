@@ -256,7 +256,7 @@ const DUCKDB_PROXY_SHIM = `duckdb() {
  * wrapped command runs are retrievable via getViolationsForCommand(commandId).
  * Must be unique per invocation, or a rerun inherits earlier violations.
  */
-function sandboxedBashOps(shellPath: string | undefined, commandId: string): BashOperations {
+export function sandboxedBashOps(shellPath: string | undefined, commandId: string): BashOperations {
 	return {
 		async exec(command, cwd, { onData, signal, timeout, env }) {
 			if (!existsSync(cwd)) throw new Error(`Working directory does not exist: ${cwd}`);

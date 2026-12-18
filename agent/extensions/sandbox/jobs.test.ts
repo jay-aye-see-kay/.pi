@@ -1,6 +1,6 @@
 // node --test agent/extensions/sandbox/jobs.test.ts
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
@@ -54,6 +54,34 @@ async function fixture(t: TestContext) {
 	};
 	return { call, emit, messages, definitions, close, widgets, statuses };
 }
+
+test("sandbox cancellation during wrapping cannot spawn; running cancellation kills the process group", async t => {
+	const { SandboxManager } = await import("@anthropic-ai/sandbox-runtime");
+	const { sandboxedBashOps } = await import("./index");
+	const ops = sandboxedBashOps(undefined, "offline-test");
+	const cleanup = t.mock.method(SandboxManager, "cleanupAfterCommand", () => {});
+	t.mock.method(SandboxManager, "wrapWithSandbox", async (command: string) => command);
+	const early = new AbortController();
+	const wrapping = ops.exec("touch unwanted", dir, { signal: early.signal, onData() {} });
+	early.abort();
+	await assert.rejects(wrapping, /abort/i);
+	assert(!existsSync(join(dir, "unwanted")));
+	assert.equal(cleanup.mock.callCount(), 1);
+
+	const active = new AbortController();
+	let pid = 0;
+	const running = ops.exec("echo $$; exec sleep 10", dir, {
+		signal: active.signal,
+		onData(data) {
+			pid = Number(data.toString());
+			active.abort();
+		},
+	});
+	await assert.rejects(running, /abort/i);
+	assert(pid > 1);
+	assert.throws(() => process.kill(pid, 0), /ESRCH/);
+	assert.equal(cleanup.mock.callCount(), 2);
+});
 
 test("Pi SDK: direct and codemode share bash; jobs survive the launching script", async t => {
 	const { createAgentSession, createCodemodeExtension, DefaultResourceLoader, SessionManager, SettingsManager } =
