@@ -55,6 +55,53 @@ async function fixture(t: TestContext) {
 	return { call, emit, messages, definitions, close, widgets, statuses };
 }
 
+test("Pi SDK: direct and codemode share bash; jobs survive the launching script", async t => {
+	const { createAgentSession, createCodemodeExtension, DefaultResourceLoader, SessionManager, SettingsManager } =
+		await import("@earendil-works/pi-coding-agent");
+	const settingsManager = SettingsManager.inMemory({ defaultTools: ["+codemode"] });
+	const resourceLoader = new DefaultResourceLoader({
+		cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true,
+		extensionFactories: [install, createCodemodeExtension({ mode: "on" })],
+	});
+	await resourceLoader.reload();
+	const sessionManager = SessionManager.inMemory(dir);
+	// Pi attributes nested calls to the last assistant message.
+	sessionManager.appendMessage({
+		role: "assistant", api: "openai-completions", provider: "test", model: "test",
+		content: [], timestamp: Date.now(), stopReason: "toolUse",
+		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+	});
+	const { session } = await createAgentSession({
+		cwd: dir, agentDir: dir, resourceLoader, settingsManager, sessionManager,
+	});
+	t.after(() => session.dispose());
+	writeFileSync(join(dir, "sandbox.json"), JSON.stringify({ enabled: false }));
+	try {
+		await session.bindExtensions({});
+	} finally {
+		writeFileSync(join(dir, "sandbox.json"), JSON.stringify({ mode: "prompt" }));
+	}
+	const active = session.agent.state.tools;
+	assert.equal(active.filter(tool => tool.name === "bash").length, 1);
+	assert(!active.some(tool => tool.name.startsWith("jobs__")));
+	const bash = active.find(tool => tool.name === "bash")!;
+	const codemode = active.find(tool => tool.name === "codemode")!;
+	const direct = await bash.execute("direct", { command: "printf hello" });
+	assert.equal((direct.structuredContent as any).status, "completed");
+	const script = async (code: string) => {
+		const result = await codemode.execute("script", { code });
+		const text = result.content.map(c => c.type === "text" ? c.text : "").join("");
+		assert(!result.isError, text);
+		return text;
+	};
+	assert.match(await script('return await tools.bash({command:"printf hello"})'), /completed/);
+	await assert.rejects(script('return await tools.bash({command:":",waitSec:241})'), /waitSec/);
+	await assert.rejects(script('return await tools.bash({command:":",awsProfile:"invalid"})'), /awsProfile/);
+	assert.match(await script('return await tools.bash({command:"sleep 1; printf done", waitSec:0})'), /job-1/);
+	assert.match(await script('return await tools.jobs__wait({id:"job-1"})'), /done/);
+});
+
 test("one native definition, prompt gate, fast results and profile validation", async t => {
 	const { call, emit, definitions, messages } = await fixture(t);
 	assert(!definitions.has("aws_bash"));
