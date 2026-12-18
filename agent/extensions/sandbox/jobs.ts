@@ -36,7 +36,9 @@ function tail(value: string, lines = 100, limit = 8192) {
 
 function capture(view: Snapshot, result: Result) {
 	const fields = result.structuredContent as Partial<Snapshot> | undefined;
-	const text = fields?.output ?? result.content.map(c => c.type === "text" ? c.text : "").join("\n");
+	// The sandbox can append violation diagnostics after Pi's output block.
+	const blocks = result.content.map(c => c.type === "text" ? c.text : "");
+	const text = fields?.output === undefined ? blocks.join("\n") : fields.output + blocks.slice(1).join("\n");
 	view.output = tail(secretRedactor()(text));
 	view.truncated = view.output !== text || !!fields?.truncated || !!result.details?.truncation;
 	view.full_output_path = result.details?.fullOutputPath ?? fields?.full_output_path;
@@ -152,11 +154,12 @@ export class BashJobs {
 		if (waiters.size) {
 			for (const done of waiters) done();
 		} else if (!this.closed && view.status !== "cancelled") {
-			const preview = tail(secretRedactor()(view.output), 10, 1200);
+			const preview = tail(view.output, 10, 1200);
+			const exit = view.exit_code === undefined ? "" : ` (exit ${view.exit_code})`;
 			try {
 				this.pi.sendMessage({
 					customType: "bash-job", display: false,
-					content: `Bash ${view.id} (${view.uiLabel}) ${view.status}. Output preview:\n${preview}`,
+					content: `Bash ${view.id} (${view.uiLabel}) ${view.status}${exit}. Output preview:\n${preview}`,
 				}, { triggerTurn: true, deliverAs: "steer" });
 			} catch {
 				// Best effort, like subagent completion. History remains available.
@@ -183,7 +186,9 @@ export class BashJobs {
 
 	private wait(job: Job, seconds: number, signal?: AbortSignal) {
 		signal?.throwIfAborted();
-		if (job.view.status !== "running" || seconds === 0) return structured(job.view);
+		const result = () => structured(job.view.status === "running"
+			? { status: "running", id: job.view.id } : job.view);
+		if (job.view.status !== "running" || seconds === 0) return result();
 		return new Promise<Result>((resolve, reject) => {
 			const done = () => {
 				clearTimeout(timer);
@@ -191,7 +196,7 @@ export class BashJobs {
 				this.release.delete(done);
 				signal?.removeEventListener("abort", done);
 				if (signal?.aborted) reject(signal.reason);
-				else resolve(structured(job.view));
+				else resolve(result());
 			};
 			const timer = setTimeout(done, seconds * 1000);
 			job.waiters.add(done);
@@ -218,8 +223,8 @@ export class BashJobs {
 			execute: async (_, { id }) => structured(this.get(id).view),
 		});
 		this.pi.registerTool({
-			...common, name: "jobs__wait", label: "jobs.wait", description: "Wait for a job and return its inspect snapshot without consuming it. Cancelling only ends this wait.",
-			parameters: Type.Object({ id, waitSec }), outputSchema: snapshot,
+			...common, name: "jobs__wait", label: "jobs.wait", description: "Return the final snapshot without consuming it, or {status: 'running', id} on wait expiry or steering. Cancelling only ends this wait.",
+			parameters: Type.Object({ id, waitSec }), outputSchema: Type.Union([running, snapshot]),
 			execute: async (_, params, signal) => this.wait(this.get(params.id), params.waitSec ?? DEFAULT_WAIT, signal),
 		});
 		this.pi.registerTool({

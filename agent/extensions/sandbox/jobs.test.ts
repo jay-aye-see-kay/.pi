@@ -52,7 +52,15 @@ async function fixture(t: TestContext) {
 		const result = await tool.execute("test", params, signal, update, ctx as never);
 		return result.structuredContent as any;
 	};
-	return { call, emit, messages, definitions, close, widgets, statuses };
+	const firstOutput = async (id: string) => {
+		for (let i = 0; i < 150; i++) {
+			const view = await call("jobs__inspect", { id });
+			if (view.output || view.status !== "running") return view.output;
+			await sleep(20);
+		}
+		assert.fail("No output from job");
+	};
+	return { call, emit, messages, definitions, close, widgets, statuses, firstOutput };
 }
 
 test("sandbox cancellation during wrapping cannot spawn; running cancellation kills the process group", async t => {
@@ -180,10 +188,10 @@ test("only user steering detaches; no more caller updates, repeatable waits supp
 });
 
 test("bounded, cancelled and steered waits release only their waiter; automatic redacted completion", async t => {
-	const { call, emit, messages } = await fixture(t);
+	const { call, emit, messages, firstOutput } = await fixture(t);
 	const { id } = await call("bash", { command: 'echo ready; sleep .5; echo "$GITHUB_TOKEN"; exit 3', waitSec: .05 });
-	assert.equal((await call("jobs__wait", { id, waitSec: .05 })).status, "running");
-	assert.match((await call("jobs__inspect", { id })).output, /ready/);
+	assert.deepEqual(await call("jobs__wait", { id, waitSec: .05 }), { status: "running", id });
+	assert.match(await firstOutput(id), /ready/);
 	const abort = new AbortController();
 	const wait = call("jobs__wait", { id }, abort.signal);
 	abort.abort();
@@ -213,7 +221,7 @@ test("immediate detach: bounded history and Pi's full file even below codemode's
 });
 
 test("pre-abort, Escape, stop and shutdown cancel owned processes; timeout is independent", async t => {
-	const { call, messages, close } = await fixture(t);
+	const { call, messages, close, firstOutput } = await fixture(t);
 	const command = "echo $$; exec sleep 10";
 	await assert.rejects(call("bash", { command, waitSec: 0 }, AbortSignal.abort()));
 	const abort = new AbortController();
@@ -226,8 +234,7 @@ test("pre-abort, Escape, stop and shutdown cancel owned processes; timeout is in
 	assert.match((await call("jobs__wait", timed)).output, /timed out/);
 	for (const stop of [true, false]) {
 		const job = await call("bash", { command, waitSec: 0 });
-		const { output } = await call("jobs__wait", { id: job.id, waitSec: .15 });
-		const pid = Number(output);
+		const pid = Number(await firstOutput(job.id));
 		assert(pid > 1);
 		if (stop) assert.equal((await call("jobs__stop", job)).status, "cancelled");
 		else await close();
@@ -239,13 +246,12 @@ test("pre-abort, Escape, stop and shutdown cancel owned processes; timeout is in
 });
 
 test("fake Granted: broker outlives caller, closes on stop, credentials and endpoint not returned", async t => {
-	const { call } = await fixture(t);
+	const { call, firstOutput } = await fixture(t);
 	const job = await call("bash", {
 		command: 'echo "$AWS_EC2_METADATA_SERVICE_ENDPOINT" > endpoint; echo "$AWS_REGION $AWS_EC2_METADATA_SERVICE_ENDPOINT test-secret-key"; sleep 10',
 		awsProfile: "test", awsRegion: "example", waitSec: 0,
 	});
-	const live = await call("jobs__wait", { id: job.id, waitSec: .3 });
-	assert.equal(live.output, "example <redacted> <redacted>\n");
+	assert.equal(await firstOutput(job.id), "example <redacted> <redacted>\n");
 	const endpoint = readFileSync(join(dir, "endpoint"), "utf8").trim();
 	assert.equal((await fetch(endpoint)).status, 401);
 	const stopped = await call("jobs__stop", job);
