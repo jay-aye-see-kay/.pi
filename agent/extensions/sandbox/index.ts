@@ -43,6 +43,7 @@ import { constants as osConstants, homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import type { BashOperations, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { BashJobs, finished, running, waitSec } from "./jobs";
 import { awsOptions } from "./aws";
 import { createBashToolDefinition, DynamicBorder, getAgentDir, getShellConfig, isToolCallEventType, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Container, type SelectItem, SelectList, Text } from "@earendil-works/pi-tui";
@@ -400,6 +401,7 @@ export default function (pi: ExtensionAPI) {
 	// thread it through ourselves. user_bash (!) is unaffected — core prepends the
 	// prefix before our operations hook runs.
 	const shellCommandPrefix = SettingsManager.create(cwd, getAgentDir()).getShellCommandPrefix();
+	const jobs = new BashJobs(pi);
 	const aws = awsOptions();
 	const localBash = createBashToolDefinition(cwd, { commandPrefix: shellCommandPrefix });
 
@@ -566,9 +568,14 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		...localBash,
 		label: "bash",
-		parameters: Type.Object({ ...localBash.parameters.properties, ...aws.parameters }),
+		parameters: Type.Object({
+			...localBash.parameters.properties, ...aws.parameters, waitSec,
+			uiLabel: Type.Optional(Type.String({ description: "Short activity label for a background command" })),
+		}),
+		outputSchema: Type.Union([running, Type.Intersect([localBash.outputSchema!, finished])]),
 		promptGuidelines: [
 			...(localBash.promptGuidelines ?? []),
+			"Bash returns {status:'running',id} after waitSec (default 30; 0 backgrounds immediately) or user steering. Await launch. Jobs report automatically; don't poll. Use tools.jobs__wait({id}) only if a script needs the result.",
 			"Use bash with awsProfile for AWS CLI, SDKs or DuckDB S3 (credential_chain). Never print credentials or dump the environment.",
 		],
 		async execute(id, params, signal, onUpdate, ctx) {
@@ -578,21 +585,23 @@ export default function (pi: ExtensionAPI) {
 			const tool = sandboxed ? createBashToolDefinition(cwd, {
 				operations: sandboxedBashOps(shell, commandId), commandPrefix: shellCommandPrefix,
 			}) : localBash;
-			const result = await aws.run(params, signal, onUpdate, (command, update) =>
-				tool.execute(id, { command, timeout: params.timeout }, signal, update, ctx));
-			if (!sandboxed || !result.isError) return result;
-			// Failed run: tell the model what the sandbox blocked, when the library
-			// knows (bare EPERMs are otherwise opaque). Output is never inspected;
-			// granting access is the model's call via sandbox_request_access.
-			const violations = await violationsFor(commandId, monitorLive === true);
-			const lines = violations.filter((l) => {
-				const b = parseViolation(l);
-				return !b || !isStale(b);
+			return jobs.execute(params, signal, onUpdate, async (signal, onUpdate) => {
+				const result = await aws.run(params, signal, onUpdate, (command, update) =>
+					tool.execute(id, { command, timeout: params.timeout }, signal, update, ctx));
+				if (!sandboxed || !result.isError) return result;
+				// Failed run: tell the model what the sandbox blocked, when the library
+				// knows (bare EPERMs are otherwise opaque). Output is never inspected;
+				// granting access is the model's call via sandbox_request_access.
+				const violations = await violationsFor(commandId, monitorLive === true);
+				const lines = violations.filter((l) => {
+					const b = parseViolation(l);
+					return !b || !isStale(b);
+				});
+				if (lines.length === 0) return result;
+				const shown = lines.slice(0, 20).join("\n");
+				const more = lines.length > 20 ? `\n... ${lines.length - 20} more` : "";
+				return { ...result, content: [...result.content, { type: "text" as const, text: `\n<sandbox_violations>\n${shown}${more}\n</sandbox_violations>` }] };
 			});
-			if (lines.length === 0) return result;
-			const shown = lines.slice(0, 20).join("\n");
-			const more = lines.length > 20 ? `\n... ${lines.length - 20} more` : "";
-			return { ...result, content: [...result.content, { type: "text" as const, text: `\n<sandbox_violations>\n${shown}${more}\n</sandbox_violations>` }] };
 		},
 	});
 
@@ -793,6 +802,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", async () => {
+		await jobs.shutdown();
 		if (sandboxOn) try { await resetSandbox(); } catch {}
 	});
 
@@ -887,6 +897,10 @@ export default function (pi: ExtensionAPI) {
 		},
 		handler: async (args, ctx) => {
 			const sub = (args ?? "").trim().toLowerCase();
+			if (jobs.busy && ["enable", "sandbox", "prompt"].includes(sub)) {
+				ctx.ui.notify("Stop running bash commands before switching sandbox mode.", "warning");
+				return;
+			}
 			if (sub === "enable" || sub === "sandbox") return enterSandboxMode(ctx);
 			if (sub === "prompt") return enterPromptMode(ctx);
 			showConfig(ctx);

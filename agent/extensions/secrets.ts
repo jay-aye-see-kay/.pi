@@ -57,6 +57,17 @@ function readKeychain(service: string): string | undefined {
   }
 }
 
+// Completion messages don't pass through tool_result.
+export function secretRedactor() {
+  const redactions = Object.keys(SECRETS)
+    .map((name) => ({ name, value: process.env[name] ?? "" }))
+    .filter((r) => r.value.length >= 12);
+  return (s: string) => {
+    for (const r of redactions) if (s.includes(r.value)) s = s.split(r.value).join(`<redacted:${r.name}>`);
+    return s;
+  };
+}
+
 export default function (pi: ExtensionAPI) {
   for (const [envVar, service] of Object.entries(SECRETS)) {
     if (process.env[envVar]) continue; // a launch-time value wins
@@ -67,13 +78,7 @@ export default function (pi: ExtensionAPI) {
   // Redact secret values from tool results (defense in depth: stops accidental
   // leaks like `env`, not deliberate exfiltration). Nested calls (codemode ->
   // bash) pass through here too, as does the outer codemode result.
-  const redactions = Object.keys(SECRETS)
-    .map((name) => ({ name, value: process.env[name] ?? "" }))
-    .filter((r) => r.value.length >= 12);
-  const redact = (s: string) => {
-    for (const r of redactions) if (s.includes(r.value)) s = s.split(r.value).join(`<redacted:${r.name}>`);
-    return s;
-  };
+  const redact = secretRedactor();
   const redactDeep = (v: JsonValue): JsonValue => {
     if (typeof v === "string") return redact(v);
     if (Array.isArray(v)) return v.map(redactDeep);
@@ -81,7 +86,6 @@ export default function (pi: ExtensionAPI) {
     return v;
   };
   pi.on("tool_result", (event) => {
-    if (redactions.length === 0) return;
     let changed = false;
     const content = event.content.map((c) => {
       if (c.type !== "text") return c;
