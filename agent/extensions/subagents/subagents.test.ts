@@ -6,7 +6,6 @@
  */
 import assert from "node:assert/strict";
 import type { ActivityState as SubagentUiState } from "../lib/activity";
-import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -16,61 +15,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { registerHooks } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-function findPiPackageRoot(): string {
-  const candidates: string[] = [];
-  if (process.env.PI_PACKAGE_DIR) candidates.push(process.env.PI_PACKAGE_DIR);
-  candidates.push(join(homedir(), ".npm-global", "lib", "node_modules", "@earendil-works", "pi-coding-agent"));
-  try {
-    const npmRoot = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
-    if (npmRoot) candidates.push(join(npmRoot, "@earendil-works", "pi-coding-agent"));
-  } catch {
-    // ignore
-  }
-  for (const dir of candidates) {
-    if (existsSync(join(dir, "dist", "index.js"))) return dir;
-  }
-  throw new Error("Could not locate @earendil-works/pi-coding-agent installation.");
-}
-
-const PI_ROOT = findPiPackageRoot();
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "@earendil-works/pi-coding-agent") {
-      return { url: pathToFileURL(join(PI_ROOT, "dist", "index.js")).href, shortCircuit: true };
-    }
-    if (specifier === "@earendil-works/pi-tui" || specifier === "@earendil-works/pi-ai") {
-      return {
-        url: pathToFileURL(join(PI_ROOT, "node_modules", specifier, "dist", "index.js")).href,
-        shortCircuit: true,
-      };
-    }
-    if (specifier === "typebox") {
-      return {
-        url: pathToFileURL(join(PI_ROOT, "node_modules", "typebox", "build", "index.mjs")).href,
-        shortCircuit: true,
-      };
-    }
-    if (
-      (specifier.startsWith("./") || specifier.startsWith("../")) &&
-      !specifier.endsWith(".ts") &&
-      !specifier.endsWith(".js") &&
-      context.parentURL
-    ) {
-      const candidate = new URL(specifier + ".ts", context.parentURL);
-      if (existsSync(fileURLToPath(candidate))) {
-        return { url: candidate.href, shortCircuit: true };
-      }
-    }
-    return nextResolve(specifier, context);
-  },
-});
+await import(new URL("../lib/test-pi.ts", import.meta.url).href);
 
 const { resolveChildCwd, verifySandboxPolicy } = await import("./paths");
 const {
