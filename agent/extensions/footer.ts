@@ -53,10 +53,12 @@ export default function (pi: ExtensionAPI) {
           const { usage, cost } = cached;
           const branch = data.getGitBranch();
           const name = session.getSessionName();
-          const title = path + (branch ? ` (${branch})` : "") + (name ? ` • ${name}` : "");
+          const clean = (value: string) => stripVTControlCharacters(value).replace(/[\r\n\t]/g, " ");
+          const title = clean(path + (branch ? ` (${branch})` : "")) +
+            (name ? theme.fg("dim", ` • ${clean(name)}`) : "");
           const level = pi.getThinkingLevel();
           const modelText = (model?.id ?? "no-model") +
-            (model?.reasoning ? ` • ${level === "off" ? "thinking off" : level}` : "");
+            (model?.reasoning ? theme.fg("dim", ` • ${level === "off" ? "thinking off" : level}`) : "");
 
           const statuses = [...data.getExtensionStatuses()]
             .sort(([a], [b]) => a.localeCompare(b))
@@ -66,12 +68,13 @@ export default function (pi: ExtensionAPI) {
             (ctx.modelRegistry.isUsingOAuth(model) && ctx.modelRegistry.getProvider(model.provider)?.auth.oauth?.isSubscription));
           const price = cost || sub ? `$${cost.toFixed(3)}${sub ? " (sub)" : ""} ` : "";
           const percent = usage?.percent;
-          const context = (percent == null ? "?" : percent.toFixed(1) + "%") +
-            "/" + windowSize(usage?.contextWindow ?? model?.contextWindow ?? 0);
-          const color = (percent ?? 0) > 90 ? "error" : (percent ?? 0) > 70 ? "warning" : "dim";
-          const stats = theme.fg("dim", price) + theme.fg(color, context);
+          const context = percent == null ? "?" : percent.toFixed(1) + "%";
+          const limit = windowSize(usage?.contextWindow ?? model?.contextWindow ?? 0);
+          const highlighted = (percent ?? 0) > 90 ? theme.fg("error", context) :
+            (percent ?? 0) > 70 ? theme.fg("warning", context) : context;
+          const stats = theme.fg("dim", price) + highlighted + theme.fg("dim", `/${limit}`);
           return [
-            row(theme.fg("dim", stripVTControlCharacters(title).replace(/[\r\n\t]/g, " ")), theme.fg("dim", modelText), width),
+            row(title, modelText, width),
             row(statuses, stats, width),
           ];
         },
