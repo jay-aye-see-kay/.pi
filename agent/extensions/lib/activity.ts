@@ -5,6 +5,10 @@ import { sectionBadge } from "./section-badge";
 
 type Kind = "jobs" | "subagents";
 
+// Match pi-tui's Loader without giving each row its own timer.
+const FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
+const FRAME_MS = 80;
+
 export interface ActivityState {
   counts: { running: number; completed: number; failed: number; cancelled: number };
   active: {
@@ -12,6 +16,8 @@ export interface ActivityState {
     uiLabel: string;
     startedAt: number;
     starting?: boolean;
+    model?: string;
+    thinkingLevel?: string;
     currentTool?: string;
     currentToolStartedAt?: number;
   }[];
@@ -43,20 +49,29 @@ function column(text: string, width: number) {
 
 function renderRows(active: ActivityState["active"], theme: Theme, width: number) {
   const now = Date.now();
-  const spinner = theme.fg("mdLink", "  ");
-  const toolWidth = width < 40 ? 0 : Math.floor(width * 0.32);
-  const labelWidth = width - visibleWidth(spinner) - toolWidth - 9;
+  const frame = FRAMES[Math.floor(now / FRAME_MS) % FRAMES.length];
+  const spinner = theme.fg("mdLink", `${frame}  `);
+  const modelWidth = width >= 72 && active.some((row) => row.model) ? Math.floor(width * 0.3) : 0;
+  const toolWidth = width < 40 ? 0 : Math.floor((width - modelWidth) * 0.32);
   return active.map((agent) => {
     const label = singleLine(agent.uiLabel) || agent.id;
-    const elapsed = duration(now - agent.startedAt);
+    const elapsed = duration(now - agent.startedAt).padStart(6); // 99m59s
+    const prefix = spinner + theme.fg("muted", elapsed) + "  ";
+    const labelWidth = width - visibleWidth(prefix) - modelWidth - toolWidth;
     if (labelWidth < 2) return truncateToWidth(spinner + label, width, "…");
+
+    let model = "";
+    if (modelWidth) {
+      const effort = agent.thinkingLevel ? `:${agent.thinkingLevel}` : "";
+      const name = truncateToWidth(singleLine(agent.model ?? ""), modelWidth - visibleWidth(effort) - 1, "…");
+      model = column(theme.fg("muted", name) + theme.fg("dim", effort), modelWidth);
+    }
 
     let activity = agent.starting ? "starting" : singleLine(agent.currentTool ?? "");
     const toolMs = now - (agent.currentToolStartedAt ?? now);
     if (agent.currentTool && toolMs >= 3000) activity += theme.fg("dim", ` · ${duration(toolMs)}`);
-    return spinner + column(label, labelWidth - 1) + " " +
-      (toolWidth ? theme.fg("muted", column(activity, toolWidth)) : "") +
-      theme.fg("muted", elapsed.padStart(9));
+    return prefix + column(label, labelWidth - 1) + " " + model +
+      (toolWidth ? theme.fg("muted", column(activity, toolWidth)) : "");
   });
 }
 
@@ -87,9 +102,9 @@ export class ActivityUi {
     } else {
       this.ui.setWidget(this.kind, (tui, theme) => {
         this.redraw = () => tui.requestRender();
-        const timer = setInterval(this.redraw, 1000);
+        const timer = setInterval(this.redraw, FRAME_MS);
         return {
-          render: (width) => renderRows(this.active, theme, Math.min(width, 80)),
+          render: (width) => renderRows(this.active, theme, Math.min(width, this.kind === "subagents" ? 100 : 80)),
           invalidate() {},
           dispose: () => {
             clearInterval(timer);

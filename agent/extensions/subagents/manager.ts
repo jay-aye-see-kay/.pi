@@ -80,6 +80,8 @@ interface LiveRun {
   bucketDir: string;
   cwd: string;
   model: string;
+  activityModel?: string;
+  thinkingLevel?: string;
   prompt: string;
   startedAt: number;
   rpc: RpcSubprocess;
@@ -208,6 +210,8 @@ export class SubagentManager {
           id: run.id,
           uiLabel: this.uiLabels.get(run.id) ?? collapsePrompt(run.prompt),
           startedAt: run.startedAt,
+          ...(run.activityModel ? { model: run.activityModel } : {}),
+          ...(run.thinkingLevel ? { thinkingLevel: run.thinkingLevel } : {}),
           ...(tool ? { currentTool: tool.tool, currentToolStartedAt: tool.startedAt } : {}),
         };
       }),
@@ -770,6 +774,10 @@ export class SubagentManager {
       const state = await rpc.getState(remainingMs(), opts.signal);
       if (state.model) {
         run.model = `${state.model.provider}/${state.model.id}`;
+        run.activityModel = state.model.id;
+      }
+      if (typeof state.thinkingLevel === "string") {
+        run.thinkingLevel = state.thinkingLevel;
       }
 
       if (!rpc.isSandboxVerified) {
@@ -829,6 +837,10 @@ export class SubagentManager {
           run.lastAssistantMessage = assistant;
           if (assistant.provider && assistant.model) {
             run.model = `${assistant.provider}/${assistant.model}`;
+            run.activityModel = assistant.model;
+          }
+          if (typeof assistant.thinkingLevel === "string") {
+            run.thinkingLevel = assistant.thinkingLevel;
           }
           if (assistant.usage) {
             this.recordIncurredUsage(run, assistant.provider, assistant.model, assistant.usage);

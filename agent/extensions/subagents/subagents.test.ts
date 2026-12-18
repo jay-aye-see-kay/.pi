@@ -726,6 +726,26 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
     }
   });
 
+  it("publishes model id and thinking level from child RPC state for launch and resume", async () => {
+    const env = setupManager();
+    try {
+      const { id } = await env.manager.start({ prompt: "HOLD" });
+      const launched = env.uiUpdates.at(-1)?.active.find((agent) => agent.id === id);
+      assert.equal(launched?.model, "fast-model");
+      assert.equal(launched?.thinkingLevel, "medium");
+
+      await env.manager.stop({ id });
+      await env.manager.resume({ id, prompt: "HOLD" });
+      const resumed = env.uiUpdates.at(-1)?.active.find((agent) => agent.id === id);
+      assert.equal(resumed?.model, "fast-model");
+      assert.equal(resumed?.thinkingLevel, "medium");
+      await env.manager.stop({ id });
+    } finally {
+      await env.manager.shutdown();
+      rmSync(env.root, { recursive: true, force: true });
+    }
+  });
+
   it("publishes labelled active agents and tool changes, preserving labels on in-memory resume", async () => {
     const env = setupManager();
     try {
