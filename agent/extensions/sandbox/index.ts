@@ -43,7 +43,8 @@ import { constants as osConstants, homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import type { BashOperations, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { createBashTool, DynamicBorder, getAgentDir, getShellConfig, isToolCallEventType, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { awsOptions } from "./aws";
+import { createBashToolDefinition, DynamicBorder, getAgentDir, getShellConfig, isToolCallEventType, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Container, type SelectItem, SelectList, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { sectionBadge } from "../lib/section-badge";
@@ -271,6 +272,7 @@ function sandboxedBashOps(shellPath: string | undefined, commandId: string): Bas
 			if (childEnv.NODE_USE_ENV_PROXY === undefined) childEnv.NODE_USE_ENV_PROXY = "1";
 			try {
 				return await new Promise((resolvePromise, reject) => {
+					signal?.throwIfAborted();
 					const child = spawn(shell, [...args, wrapped], { cwd, env: childEnv, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 					let timedOut = false;
 					let th: NodeJS.Timeout | undefined;
@@ -398,7 +400,8 @@ export default function (pi: ExtensionAPI) {
 	// thread it through ourselves. user_bash (!) is unaffected — core prepends the
 	// prefix before our operations hook runs.
 	const shellCommandPrefix = SettingsManager.create(cwd, getAgentDir()).getShellCommandPrefix();
-	const localBash = createBashTool(cwd, { commandPrefix: shellCommandPrefix });
+	const aws = awsOptions();
+	const localBash = createBashToolDefinition(cwd, { commandPrefix: shellCommandPrefix });
 
 	const requireSandbox = process.env.PI_SUBAGENT_REQUIRE_SANDBOX === "1" || process.env.PI_SUBAGENT === "1";
 	let mode: Mode = "sandbox";
@@ -563,23 +566,21 @@ export default function (pi: ExtensionAPI) {
 	pi.registerTool({
 		...localBash,
 		label: "bash",
-		async execute(id, params, signal, onUpdate) {
-			if (mode !== "sandbox" || !sandboxOn) {
-				if (requireSandbox) {
-					return {
-						content: [{ type: "text", text: sandboxError ?? "Sandbox is required for subagents and is not active." }],
-						details: undefined,
-						isError: true,
-					};
-				}
-				return localBash.execute(id, params, signal, onUpdate); // prompt mode / disabled: run bare
-			}
-			// Unique per run so violations are attributed to this invocation only.
-			// (Not derived from the tool call id: keys compare on their first 100 chars.)
+		parameters: Type.Object({ ...localBash.parameters.properties, ...aws.parameters }),
+		promptGuidelines: [
+			...(localBash.promptGuidelines ?? []),
+			"Use bash with awsProfile for AWS CLI, SDKs or DuckDB S3 (credential_chain). Never print credentials or dump the environment.",
+		],
+		async execute(id, params, signal, onUpdate, ctx) {
+			const sandboxed = mode === "sandbox" && sandboxOn;
+			if (!sandboxed && requireSandbox) throw new Error(sandboxError ?? "Sandbox required for subagents");
 			const commandId = randomUUID();
-			const tool = createBashTool(cwd, { operations: sandboxedBashOps(shell, commandId), commandPrefix: shellCommandPrefix });
-			const result = await tool.execute(id, params, signal, onUpdate);
-			if (!result.isError) return result;
+			const tool = sandboxed ? createBashToolDefinition(cwd, {
+				operations: sandboxedBashOps(shell, commandId), commandPrefix: shellCommandPrefix,
+			}) : localBash;
+			const result = await aws.run(params, signal, onUpdate, (command, update) =>
+				tool.execute(id, { command, timeout: params.timeout }, signal, update, ctx));
+			if (!sandboxed || !result.isError) return result;
 			// Failed run: tell the model what the sandbox blocked, when the library
 			// knows (bare EPERMs are otherwise opaque). Output is never inspected;
 			// granting access is the model's call via sandbox_request_access.
@@ -691,7 +692,10 @@ export default function (pi: ExtensionAPI) {
 		if (mode === "prompt") {
 			if (isToolCallEventType("read", event)) return confirmOnce(ctx, "read", event.input.path);
 			if (isToolCallEventType("write", event) || isToolCallEventType("edit", event)) return confirmOnce(ctx, "write", (event.input as { path: string }).path);
-			if (isToolCallEventType("bash", event)) return confirmOnce(ctx, "run", event.input.command);
+			if (isToolCallEventType("bash", event)) {
+				const { command, awsProfile, awsRegion } = event.input as { command: string; awsProfile?: string; awsRegion?: string };
+				return confirmOnce(ctx, "run", awsProfile ? `[AWS ${awsProfile} ${awsRegion ?? "default region"}] ${command}` : command);
+			}
 			return;
 		}
 		if (!sandboxOn) return;
