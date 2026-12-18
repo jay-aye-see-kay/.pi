@@ -10,9 +10,8 @@
  *   mode  - none | investigate | plan | act (how to work)
  *   style - none | ASD-STE100 | caveman (how to talk)
  *
- * Each mode also nudges the thinking level (on models that support it;
- * no-op otherwise): investigate/plan -> high, none/act -> medium.
- * Models whose id starts with gpt- always receive medium from this extension.
+ * Active modes nudge supported thinking levels: investigate/plan -> high,
+ * act -> medium, GPT models -> medium. With no mode, leave thinking alone.
  *
  * Style defaults to none; set it with /style.
  *
@@ -55,8 +54,7 @@ const STYLE_TEXT: Record<Exclude<Style, "none">, string> = {
 };
 
 // Thinking level to apply per mode (on models that support it; no-op otherwise).
-const MODE_THINKING: Record<Mode, ThinkingLevel> = {
-  none: "medium",
+const MODE_THINKING: Record<Exclude<Mode, "none">, ThinkingLevel> = {
   investigate: "high",
   plan: "high",
   act: "medium",
@@ -85,6 +83,7 @@ export default function intentExtension(pi: ExtensionAPI): void {
   }
 
   function applyThinkingLevel(model: ExtensionContext["model"]): void {
+    if (mode === "none") return;
     const level = model?.id.startsWith("gpt-") ? "medium" : MODE_THINKING[mode];
     if (supportsThinkingLevel(model, level)) pi.setThinkingLevel(level);
   }
@@ -180,6 +179,7 @@ export default function intentExtension(pi: ExtensionAPI): void {
   });
 
   pi.on("session_start", async (_event, ctx) => {
+    mode = "none";
     const entries = ctx.sessionManager.getEntries();
     for (let i = entries.length - 1; i >= 0; i--) {
       const entry = entries[i] as {
