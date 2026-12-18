@@ -169,6 +169,18 @@ test("input handled without queueing a message does not detach", async t => {
 	assert.deepEqual(await call("jobs__list"), []);
 });
 
+test("steering during generation releases subsequent bash and wait until delivery", async t => {
+	const { call, emit } = await fixture(t);
+	await emit("input", { source: "interactive", streamingBehavior: "steer" });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	const job = await call("bash", { command: "sleep .3; printf done", waitSec: 120 });
+	assert.equal(job.status, "running");
+	assert.deepEqual(await call("jobs__wait", { id: job.id }), job);
+	await emit("message_start", { message: { role: "user" } });
+	assert.equal((await call("jobs__wait", { id: job.id })).output, "done");
+	assert.equal((await call("bash", { command: "printf next" })).output, "next");
+});
+
 test("only user steering detaches; no more caller updates, repeatable waits suppress push", async t => {
 	const { call, emit, messages, widgets, statuses } = await fixture(t);
 	const caller = new AbortController();
@@ -185,6 +197,7 @@ test("only user steering detaches; no more caller updates, repeatable waits supp
 	assert.match(widget.render(80)[0], /job-1 · test/);
 	const before = updates;
 	caller.abort();
+	await emit("message_start", { message: { role: "user" } });
 	const arg = { id: running.id };
 	const results = await Promise.all([call("jobs__wait", arg), call("jobs__wait", arg)]);
 	assert.equal(results[0].output, "first\nlast\n");

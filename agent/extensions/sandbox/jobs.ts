@@ -53,6 +53,7 @@ export class BashJobs {
 	private active = new Map<AbortController, Promise<void>>();
 	private release = new Set<() => void>();
 	private closed = false;
+	private steeringPending = false;
 	private pi: ExtensionAPI;
 	private ui?: ActivityUi;
 
@@ -61,16 +62,22 @@ export class BashJobs {
 		pi.on("session_start", (_, ctx) => {
 			if (ctx.mode === "tui") this.ui = new ActivityUi(ctx.ui, "jobs");
 		});
+		// A steer can arrive during generation, before the next tool starts.
+		// Remember it until Pi delivers the user message, not just for live waits.
 		pi.on("input", (event, ctx) => {
-			if (event.source === "extension" || event.streamingBehavior !== "steer" || !this.release.size) return;
-			// Input hooks precede Pi's steering queue. Yield first, and only release
-			// waits that were active at submission, not new work started afterwards.
-			const waiting = [...this.release];
+			if (event.source === "extension" || event.streamingBehavior !== "steer") return;
+			this.steeringPending = true;
+			// Input hooks run before Pi queues the message.
 			setImmediate(() => {
-				if (this.closed || !ctx.hasPendingMessages()) return;
-				for (const release of waiting) if (this.release.has(release)) release();
+				if (this.closed || !this.steeringPending) return;
+				if (!ctx.hasPendingMessages()) { this.steeringPending = false; return; }
+				for (const release of [...this.release]) release();
 			});
 		});
+		pi.on("message_start", ({ message }) => {
+			if (message.role === "user") this.steeringPending = false;
+		});
+		pi.on("agent_end", () => { this.steeringPending = false; });
 		this.registerTools();
 	}
 
@@ -86,13 +93,13 @@ export class BashJobs {
 
 	// One owner for the entire run. Only the foreground forwards cancellation
 	// and updates; the script/tool signal may abort as soon as we return.
-	async execute(params: { command: string; waitSec?: number; uiLabel?: string }, signal: AbortSignal | undefined,
+	async execute(params: { command: string; waitSec?: number; uiLabel?: string }, ctx: { hasPendingMessages(): boolean }, signal: AbortSignal | undefined,
 		onUpdate: ((result: Result) => void) | undefined, run: Run): Promise<Result> {
 		signal?.throwIfAborted();
 		if (this.closed) throw new Error("Session shutting down");
 		const controller = new AbortController();
 		const startedAt = Date.now();
-		const seconds = params.waitSec ?? DEFAULT_WAIT;
+		const seconds = this.steeringPending && ctx.hasPendingMessages() ? 0 : params.waitSec ?? DEFAULT_WAIT;
 		let latest: Result | undefined;
 		let job: Job | undefined;
 		return new Promise<Result>((resolve, reject) => {
@@ -236,7 +243,8 @@ export class BashJobs {
 		this.pi.registerTool({
 			...common, name: "jobs__wait", label: "jobs.wait", description: "Return the final snapshot without consuming it, or {status: 'running', id} on wait expiry or steering. Cancelling only ends this wait.",
 			parameters: Type.Object({ id, waitSec }), outputSchema: Type.Union([running, snapshot]),
-			execute: async (_, params, signal) => this.wait(this.get(params.id), params.waitSec ?? DEFAULT_WAIT, signal),
+			execute: async (_, params, signal, _update, ctx) => this.wait(this.get(params.id),
+				this.steeringPending && ctx.hasPendingMessages() ? 0 : params.waitSec ?? DEFAULT_WAIT, signal),
 		});
 		this.pi.registerTool({
 			...common, name: "jobs__stop", label: "jobs.stop", description: "Cancel a running bash job and wait for cleanup.",

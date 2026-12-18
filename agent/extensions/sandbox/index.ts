@@ -592,7 +592,7 @@ export default function (pi: ExtensionAPI) {
 			const tool = sandboxed ? createBashToolDefinition(cwd, {
 				operations: sandboxedBashOps(shell, commandId), commandPrefix: shellCommandPrefix,
 			}) : localBash;
-			return jobs.execute(params, signal, onUpdate, async (signal, onUpdate) => {
+			return jobs.execute(params, ctx, signal, onUpdate, async (signal, onUpdate) => {
 				const result = await aws.run(params, signal, onUpdate, (command, update) =>
 					tool.execute(id, { command, timeout: params.timeout }, signal, update, ctx));
 				if (!sandboxed || !result.isError) return result;
