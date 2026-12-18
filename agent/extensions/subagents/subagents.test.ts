@@ -5,7 +5,7 @@
  *   node --test agent/extensions/subagents/subagents.test.ts
  */
 import assert from "node:assert/strict";
-import type { SubagentUiState } from "./ui";
+import type { ActivityState as SubagentUiState } from "../lib/activity";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,

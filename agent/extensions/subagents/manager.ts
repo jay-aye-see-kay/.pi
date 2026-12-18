@@ -26,7 +26,7 @@ import {
 } from "./history";
 import { resolveChildCwd, verifySandboxPolicy } from "./paths";
 import { RpcSubprocess, type RpcExitInfo } from "./rpc";
-import type { SubagentUiState } from "./ui";
+import type { ActivityState as SubagentUiState } from "../lib/activity";
 import {
   BASH_WARNING_MS,
   MAX_CONCURRENT_AGENTS,

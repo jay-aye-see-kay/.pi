@@ -1,5 +1,6 @@
 import type { AgentToolResult, BashToolDetails, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { ActivityUi, type ActivityState } from "../lib/activity";
 import { secretRedactor } from "../secrets";
 
 type Result = AgentToolResult<BashToolDetails | undefined>;
@@ -51,9 +52,13 @@ export class BashJobs {
 	private release = new Set<() => void>();
 	private closed = false;
 	private pi: ExtensionAPI;
+	private ui?: ActivityUi;
 
 	constructor(pi: ExtensionAPI) {
 		this.pi = pi;
+		pi.on("session_start", (_, ctx) => {
+			if (ctx.mode === "tui") this.ui = new ActivityUi(ctx.ui, "jobs");
+		});
 		pi.on("input", event => {
 			if (event.source !== "extension" && event.streamingBehavior === "steer") {
 				for (const release of [...this.release]) release();
@@ -69,6 +74,7 @@ export class BashJobs {
 		for (const controller of this.active.keys()) controller.abort();
 		await Promise.allSettled(this.active.values());
 		this.history.clear();
+		this.ui?.dispose();
 	}
 
 	// One owner for the entire run. Only the foreground forwards cancellation
@@ -100,6 +106,7 @@ export class BashJobs {
 				job = { view, controller, waiters: new Set() };
 				this.history.set(id, job);
 				resolve(structured({ status: "running", id }));
+				this.refresh();
 			};
 			const timer = setTimeout(detach, seconds * 1000);
 			this.release.add(detach);
@@ -130,7 +137,10 @@ export class BashJobs {
 				} finally {
 					cleanup();
 					this.active.delete(controller);
-					if (job) this.finish(job);
+					if (job) {
+						this.finish(job);
+						this.refresh();
+					}
 				}
 			};
 			this.active.set(controller, Promise.resolve().then(work));
@@ -152,6 +162,17 @@ export class BashJobs {
 				// Best effort, like subagent completion. History remains available.
 			}
 		}
+	}
+
+	private refresh() {
+		if (!this.ui || this.closed) return;
+		const counts = { running: 0, completed: 0, failed: 0, cancelled: 0 };
+		const active: ActivityState["active"] = [];
+		for (const { view: { id, status, startedAt, uiLabel } } of this.history.values()) {
+			counts[status]++;
+			if (status === "running") active.push({ id, startedAt, uiLabel: `${id} · ${uiLabel}` });
+		}
+		this.ui.update({ counts, active });
 	}
 
 	private get(id: string) {

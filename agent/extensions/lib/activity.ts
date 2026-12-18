@@ -1,9 +1,11 @@
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { stripVTControlCharacters } from "node:util";
-import { sectionBadge } from "../lib/section-badge";
+import { sectionBadge } from "./section-badge";
 
-export interface SubagentUiState {
+type Kind = "jobs" | "subagents";
+
+export interface ActivityState {
   counts: { running: number; completed: number; failed: number; cancelled: number };
   active: {
     id: string;
@@ -15,14 +17,14 @@ export interface SubagentUiState {
   }[];
 }
 
-function footer(theme: Theme, counts: SubagentUiState["counts"]) {
+function footer(theme: Theme, kind: Kind, counts: ActivityState["counts"]) {
   const parts = [
     counts.running && theme.fg("mdLink", ` ${counts.running}`),
     counts.completed && theme.fg("success", ` ${counts.completed}`),
     counts.failed && theme.fg("error", ` ${counts.failed}`),
     counts.cancelled && theme.fg("dim", `⊘ ${counts.cancelled}`),
   ].filter(Boolean);
-  return parts.length ? `${sectionBadge(theme, "")} ${parts.join(" ")}` : undefined;
+  return parts.length ? `${sectionBadge(theme, kind === "jobs" ? "" : "")} ${parts.join(" ")}` : undefined;
 }
 
 function duration(ms: number): string {
@@ -39,7 +41,7 @@ function column(text: string, width: number) {
   return value + " ".repeat(Math.max(0, width - visibleWidth(value)));
 }
 
-function renderRows(active: SubagentUiState["active"], theme: Theme, width: number) {
+function renderRows(active: ActivityState["active"], theme: Theme, width: number) {
   const now = Date.now();
   const spinner = theme.fg("mdLink", "  ");
   const toolWidth = width < 40 ? 0 : Math.floor(width * 0.32);
@@ -58,29 +60,32 @@ function renderRows(active: SubagentUiState["active"], theme: Theme, width: numb
   });
 }
 
-export class SubagentUi {
+export class ActivityUi {
   private ui: ExtensionContext["ui"];
-  private active: SubagentUiState["active"] = [];
+  private active: ActivityState["active"] = [];
   private redraw?: () => void;
   private status?: string;
 
-  constructor(ui: ExtensionContext["ui"]) {
+  private kind: Kind;
+
+  constructor(ui: ExtensionContext["ui"], kind: Kind) {
+    this.kind = kind;
     this.ui = ui;
   }
 
-  update({ counts, active }: SubagentUiState) {
-    const status = footer(this.ui.theme, counts);
+  update({ counts, active }: ActivityState) {
+    const status = footer(this.ui.theme, this.kind, counts);
     if (this.status !== status) {
       this.status = status;
-      this.ui.setStatus("subagents", status);
+      this.ui.setStatus(this.kind, status);
     }
     this.active = active;
     if (!active.length) {
-      if (this.redraw) this.ui.setWidget("subagents", undefined);
+      if (this.redraw) this.ui.setWidget(this.kind, undefined);
     } else if (this.redraw) {
       this.redraw();
     } else {
-      this.ui.setWidget("subagents", (tui, theme) => {
+      this.ui.setWidget(this.kind, (tui, theme) => {
         this.redraw = () => tui.requestRender();
         const timer = setInterval(this.redraw, 1000);
         return {
@@ -96,7 +101,7 @@ export class SubagentUi {
   }
 
   dispose() {
-    this.ui.setWidget("subagents", undefined);
-    this.ui.setStatus("subagents", undefined);
+    this.ui.setWidget(this.kind, undefined);
+    this.ui.setStatus(this.kind, undefined);
   }
 }

@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { Type } from "typebox";
 import { readSubagentModels } from "./config";
 import { SubagentManager } from "./manager";
-import { SubagentUi } from "./ui";
+import { ActivityUi } from "../lib/activity";
 
 const uiLabel = Type.Optional(Type.String({
   description: "Short task label for the user's UI, e.g. 'Review authentication'.",
@@ -139,13 +139,13 @@ export default function (pi: ExtensionAPI) {
   }
 
   let ctxRef: ExtensionContext | null = null;
-  let ui: SubagentUi | undefined;
+  let ui: ActivityUi | undefined;
   let manager: SubagentManager | null = null;
 
   function ensureManager(ctx: ExtensionContext): SubagentManager {
     ctxRef = ctx;
     if (!manager) {
-      if (ctx.mode === "tui") ui = new SubagentUi(ctx.ui);
+      if (ctx.mode === "tui") ui = new ActivityUi(ctx.ui, "subagents");
       manager = new SubagentManager({
         getAgentDir: () => getAgentDir(),
         getParentSessionId: () => ctxRef!.sessionManager.getSessionId(),
