@@ -4,7 +4,7 @@ Direct `bash` and codemode `await tools.bash({...})` use the same Pi tool and sa
 
 - A foreground result has Pi's normal output fields plus `status: "completed" | "failed"`. Escape cancels foreground execution.
 - Expiry or submitted steering returns `{status: "running", id}`. Follow-ups and extension notifications don't release waits. Only the command continues, not the codemode script. Always await launch.
-- Completion reports automatically, including when Pi is idle. Don't poll. In codemode, `tools.jobs__list({})` lists session jobs without output. `tools.jobs__inspect({id})` returns a snapshot (last 100 lines / 8192 characters, and Pi's full output path when available). Shorter output that didn't trigger Pi's file capture may have only a tail.
+- Completion reports automatically, including when Pi is idle. Don't poll. In codemode, `tools.jobs__list({})` lists session jobs without output. `tools.jobs__inspect({id})` returns a snapshot (Pi's last 2,000 lines / 50 KiB, and full output path when available). Pass `limit` to inspect fewer recent lines.
 - `tools.jobs__wait({id, waitSec})` waits for a final snapshot without consuming it. Expiry or steering returns the running ID; cancelling the wait doesn't stop the command. An active waiter receives the result instead of a notification. `tools.jobs__stop({id})` cancels explicitly and silently.
 - The jobs map is in memory only. Session shutdown, switching and reload cancel running commands and discard history. Stop commands before switching sandbox modes. User `!` commands aren't jobs.
 

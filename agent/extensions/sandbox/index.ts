@@ -572,6 +572,12 @@ export default function (pi: ExtensionAPI) {
 			...localBash.parameters.properties, ...aws.parameters, waitSec,
 			uiLabel: Type.Optional(Type.String({ description: "Short activity label for a background command" })),
 		}),
+		renderCall(args, theme, ctx) {
+			const command = args.awsProfile && args.command
+				? `[AWS ${args.awsProfile}${args.awsRegion ? " " + args.awsRegion : ""}] ${args.command}`
+				: args.command;
+			return localBash.renderCall!({ ...args, command }, theme, ctx);
+		},
 		outputSchema: Type.Union([running, Type.Intersect([localBash.outputSchema!, finished])]),
 		promptGuidelines: [
 			...(localBash.promptGuidelines ?? []),
@@ -581,6 +587,7 @@ export default function (pi: ExtensionAPI) {
 		async execute(id, params, signal, onUpdate, ctx) {
 			const sandboxed = mode === "sandbox" && sandboxOn;
 			if (!sandboxed && requireSandbox) throw new Error(sandboxError ?? "Sandbox required for subagents");
+			aws.validate(params);
 			const commandId = randomUUID();
 			const tool = sandboxed ? createBashToolDefinition(cwd, {
 				operations: sandboxedBashOps(shell, commandId), commandPrefix: shellCommandPrefix,
@@ -600,7 +607,12 @@ export default function (pi: ExtensionAPI) {
 				if (lines.length === 0) return result;
 				const shown = lines.slice(0, 20).join("\n");
 				const more = lines.length > 20 ? `\n... ${lines.length - 20} more` : "";
-				return { ...result, content: [...result.content, { type: "text" as const, text: `\n<sandbox_violations>\n${shown}${more}\n</sandbox_violations>` }] };
+				const text = `\n<sandbox_violations>\n${shown}${more}\n</sandbox_violations>`;
+				const fields = result.structuredContent as { output: string } | undefined;
+				return {
+					...result, content: [...result.content, { type: "text" as const, text }],
+					structuredContent: fields && { ...fields, output: fields.output + text },
+				};
 			});
 		},
 	});

@@ -128,15 +128,15 @@ export function awsOptions(config = loadConfig()) {
 				: Type.String({ description: "AWS unavailable (no approved profiles)", maxLength: 0 })),
 			awsRegion: Type.Optional(Type.String({ description: `Region with awsProfile (default ${defaultRegion})` })),
 		},
+		validate({ awsProfile, awsRegion }: { awsProfile?: string; awsRegion?: string }) {
+			if (awsProfile === undefined && awsRegion !== undefined) throw new Error("awsRegion requires awsProfile");
+			if (awsProfile !== undefined && !profiles.includes(awsProfile)) throw new Error("Unapproved AWS profile");
+		},
 		async run(params: { command: string; awsProfile?: string; awsRegion?: string }, signal: AbortSignal | undefined,
 			update: ((result: Result) => void) | undefined,
 			execute: (command: string, onUpdate?: (result: Result) => void) => Promise<Result>): Promise<Result> {
 			const { command, awsProfile, awsRegion } = params;
-			if (awsProfile === undefined) {
-				if (awsRegion !== undefined) throw new Error("awsRegion requires awsProfile");
-				return execute(command, update);
-			}
-			if (!profiles.includes(awsProfile)) throw new Error("Unapproved AWS profile");
+			if (awsProfile === undefined) return execute(command, update);
 			const region = shellQuote(awsRegion ?? defaultRegion);
 			const creds = await granted(awsProfile, signal);
 			signal?.throwIfAborted();

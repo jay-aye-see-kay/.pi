@@ -1,4 +1,5 @@
 import type { AgentToolResult, BashToolDetails, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { truncateTail } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { ActivityUi, type ActivityState } from "../lib/activity";
 import { secretRedactor } from "../secrets";
@@ -36,11 +37,10 @@ function tail(value: string, lines = 100, limit = 8192) {
 
 function capture(view: Snapshot, result: Result) {
 	const fields = result.structuredContent as Partial<Snapshot> | undefined;
-	// The sandbox can append violation diagnostics after Pi's output block.
-	const blocks = result.content.map(c => c.type === "text" ? c.text : "");
-	const text = fields?.output === undefined ? blocks.join("\n") : fields.output + blocks.slice(1).join("\n");
-	view.output = tail(secretRedactor()(text));
-	view.truncated = view.output !== text || !!fields?.truncated || !!result.details?.truncation;
+	const text = fields?.output ?? result.content.map(c => c.type === "text" ? c.text : "").join("\n");
+	const retained = truncateTail(secretRedactor()(text));
+	view.output = retained.content;
+	view.truncated = retained.truncated || !!fields?.truncated || !!result.details?.truncation;
 	view.full_output_path = result.details?.fullOutputPath ?? fields?.full_output_path;
 	view.full_output_error = result.details?.fullOutputError ?? fields?.full_output_error;
 	view.exit_code = fields?.exit_code;
@@ -61,10 +61,15 @@ export class BashJobs {
 		pi.on("session_start", (_, ctx) => {
 			if (ctx.mode === "tui") this.ui = new ActivityUi(ctx.ui, "jobs");
 		});
-		pi.on("input", event => {
-			if (event.source !== "extension" && event.streamingBehavior === "steer") {
-				for (const release of [...this.release]) release();
-			}
+		pi.on("input", (event, ctx) => {
+			if (event.source === "extension" || event.streamingBehavior !== "steer" || !this.release.size) return;
+			// Input hooks precede Pi's steering queue. Yield first, and only release
+			// waits that were active at submission, not new work started afterwards.
+			const waiting = [...this.release];
+			setImmediate(() => {
+				if (this.closed || !ctx.hasPendingMessages()) return;
+				for (const release of waiting) if (this.release.has(release)) release();
+			});
 		});
 		this.registerTools();
 	}
@@ -81,7 +86,7 @@ export class BashJobs {
 
 	// One owner for the entire run. Only the foreground forwards cancellation
 	// and updates; the script/tool signal may abort as soon as we return.
-	async execute(params: { waitSec?: number; uiLabel?: string }, signal: AbortSignal | undefined,
+	async execute(params: { command: string; waitSec?: number; uiLabel?: string }, signal: AbortSignal | undefined,
 		onUpdate: ((result: Result) => void) | undefined, run: Run): Promise<Result> {
 		signal?.throwIfAborted();
 		if (this.closed) throw new Error("Session shutting down");
@@ -101,7 +106,8 @@ export class BashJobs {
 				if (controller.signal.aborted || job) return;
 				cleanup();
 				const id = `job-${this.next++}`;
-				const uiLabel = secretRedactor()(params.uiLabel ?? "bash").slice(0, 120);
+				const label = params.uiLabel?.trim() || params.command.trim().split("\n", 1)[0] || "bash";
+				const uiLabel = secretRedactor()(label).replace(/[\p{Cc}\s]+/gu, " ").slice(0, 120);
 				const view: Snapshot = { id, uiLabel, startedAt, status: "running", output: "", truncated: false };
 				if (latest) capture(view, latest);
 				latest = undefined;
@@ -133,7 +139,7 @@ export class BashJobs {
 					else {
 						job.view.status = "failed";
 						const text = secretRedactor()(error instanceof Error ? error.message : String(error));
-						job.view.output = tail(text);
+						job.view.output = truncateTail(text).content;
 						job.view.truncated ||= job.view.output !== text;
 					}
 				} finally {
@@ -218,9 +224,14 @@ export class BashJobs {
 				({ id, uiLabel, startedAt, status }))),
 		});
 		this.pi.registerTool({
-			...common, name: "jobs__inspect", label: "jobs.inspect", description: "Latest output tail (100 lines / 8K characters) and Pi file path if available.",
-			parameters: Type.Object({ id }), outputSchema: snapshot,
-			execute: async (_, { id }) => structured(this.get(id).view),
+			...common, name: "jobs__inspect", label: "jobs.inspect", description: "Latest output (up to 2000 lines / 50 KiB) and Pi file path if available. Optionally limit to fewer recent lines.",
+			parameters: Type.Object({ id, limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 2000 })) }), outputSchema: snapshot,
+			execute: async (_, { id, limit }) => {
+				const { view } = this.get(id);
+				if (!limit) return structured(view);
+				const tail = truncateTail(view.output, { maxLines: limit });
+				return structured({ ...view, output: tail.content, truncated: view.truncated || tail.truncated });
+			},
 		});
 		this.pi.registerTool({
 			...common, name: "jobs__wait", label: "jobs.wait", description: "Return the final snapshot without consuming it, or {status: 'running', id} on wait expiry or steering. Cancelling only ends this wait.",

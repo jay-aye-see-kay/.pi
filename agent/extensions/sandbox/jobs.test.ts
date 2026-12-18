@@ -24,13 +24,13 @@ const { default: install } = await import("./index");
 
 // Exercise the registered definition with Pi's real local operations, accumulator,
 // update callbacks and renderers. No sandbox daemon, provider or real login.
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, hasPendingMessages = () => true) {
 	const definitions = new Map<string, ToolDefinition>();
 	const events = new Map<string, Function[]>();
 	const messages: { content: string; options: unknown }[] = [];
 	const statuses = new Map<string, string>();
 	const widgets = new Map<string, Function>();
-	const ctx = { cwd: dir, sessionManager: { getSessionId: () => "test", getSessionFile: () => undefined }, mode: "tui", hasUI: false, ui: {
+	const ctx = { hasPendingMessages, cwd: dir, sessionManager: { getSessionId: () => "test", getSessionFile: () => undefined }, mode: "tui", hasUI: false, ui: {
 		theme: { fg: (_: string, text: string) => text },
 		setStatus: statuses.set.bind(statuses), setWidget: widgets.set.bind(widgets),
 	} };
@@ -148,6 +148,7 @@ test("one native definition, prompt gate, fast results and profile validation", 
 	assert((await emit("tool_call", { toolName: "bash", input }))[0].block);
 	await assert.rejects(call("bash", { ...input, awsProfile: "bad" }), /Unapproved/);
 	await assert.rejects(call("bash", { command: ":", awsRegion: "test" }), /requires/);
+	await assert.rejects(call("bash", { command: ":", awsRegion: "test", waitSec: 0 }), /requires/);
 	const ok = await call("bash", { command: "printf ok" });
 	assert.equal(ok.status, "completed");
 	assert.equal(ok.output, "ok");
@@ -158,6 +159,14 @@ test("one native definition, prompt gate, fast results and profile validation", 
 	assert.equal(failed.exit_code, 7);
 	assert.deepEqual(await call("jobs__list"), []);
 	assert.deepEqual(messages, []);
+});
+
+test("input handled without queueing a message does not detach", async t => {
+	const { call, emit } = await fixture(t, () => false);
+	const result = call("bash", { command: "sleep .1; printf done" });
+	await emit("input", { source: "interactive", streamingBehavior: "steer" });
+	assert.equal((await result).output, "done");
+	assert.deepEqual(await call("jobs__list"), []);
 });
 
 test("only user steering detaches; no more caller updates, repeatable waits suppress push", async t => {
@@ -204,8 +213,24 @@ test("bounded, cancelled and steered waits release only their waiter; automatic 
 	assert.deepEqual(messages[0].options, { deliverAs: "steer", triggerTurn: true });
 	assert.match(messages[0].content, /failed.*\n.*ready/);
 	assert(!messages[0].content.includes(process.env.GITHUB_TOKEN!));
-	assert.equal((await call("jobs__inspect", { id })).exit_code, 3);
+	const view = await call("jobs__inspect", { id });
+	assert.equal(view.exit_code, 3);
+	assert.equal(view.truncated, false);
 	assert(!("output" in (await call("jobs__list"))[0]));
+});
+
+test("wait retains medium output; limited inspection is non-consuming", async t => {
+	const { call } = await fixture(t);
+	const command = "seq 1 1950";
+	const { id } = await call("bash", { command, waitSec: 0 });
+	const result = await call("jobs__wait", { id });
+	assert.equal(result.uiLabel, command);
+	assert.equal(result.truncated, false);
+	assert.equal(result.output, Array.from({ length: 1950 }, (_, i) => (i + 1) + "\n").join(""));
+	const brief = await call("jobs__inspect", { id, limit: 5 });
+	assert(brief.truncated);
+	assert.match(brief.output, /1950\n?$/);
+	assert.deepEqual(await call("jobs__inspect", { id }), result);
 });
 
 test("immediate detach: bounded history and Pi's full file even below codemode's 1 MiB threshold", async t => {
@@ -213,8 +238,8 @@ test("immediate detach: bounded history and Pi's full file even below codemode's
 	const { id } = await call("bash", { command: "seq 1 25000", waitSec: 0 });
 	const result = await call("jobs__wait", { id });
 	assert(result.truncated);
-	assert(result.output.length <= 8192 && result.output.split("\n").length <= 100);
-	assert.match(result.output, /25000\n$/);
+	assert(Buffer.byteLength(result.output) <= 50 * 1024 && result.output.split("\n").length <= 2001);
+	assert.match(result.output, /25000\n?$/);
 	assert.deepEqual(await call("jobs__inspect", { id }), result);
 	t.after(() => rmSync(result.full_output_path));
 	assert.match(readFileSync(result.full_output_path, "utf8"), /^1\n2\n/);
