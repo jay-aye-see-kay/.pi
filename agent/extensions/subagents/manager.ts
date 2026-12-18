@@ -706,6 +706,7 @@ export class SubagentManager {
       resolveCompletion,
     };
 
+    let recordedLaunch = false;
     this.launching.add(rpc);
     try {
       if (rpc.pid) {
@@ -720,6 +721,7 @@ export class SubagentManager {
           startedAt: opts.startedAt,
           prompt: opts.prompt,
         });
+        recordedLaunch = true;
       }
       const startupDeadline = Date.now() + this.startupTimeoutMs;
       const remainingMs = () => Math.max(1, startupDeadline - Date.now());
@@ -767,6 +769,14 @@ export class SubagentManager {
       this.clearRunTimers(run);
       rpc.killNow();
       await rpc.waitForExit();
+      // Undo only our provisional marker, after the child can no longer write.
+      if (recordedLaunch && !run.accepted) {
+        appendLifecycleEntry(opts.sessionFile, {
+          runId: opts.runId,
+          state: "launch_rejected",
+          startedAt: opts.startedAt,
+        });
+      }
       throw err;
     } finally {
       this.launching.delete(rpc);

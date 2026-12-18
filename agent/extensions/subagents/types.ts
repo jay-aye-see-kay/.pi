@@ -66,7 +66,7 @@ export interface ModelListEntry {
 
 export interface SubagentRunLifecycleEntry {
   runId: string;
-  state: "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  state: "running" | "launch_rejected" | "completed" | "failed" | "cancelled" | "interrupted";
   startedAt: number;
   endedAt?: number;
   prompt?: string;

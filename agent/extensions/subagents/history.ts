@@ -299,6 +299,8 @@ export function parsePersistedSession(
 
   let latestLifecycle: SubagentRunLifecycleEntry | undefined;
   let latestLifecycleLineIndex = -1;
+  let beforeLaunch: SubagentRunLifecycleEntry | undefined;
+  let beforeLaunchLineIndex = -1;
 
   let lastMessage: { role: string; msg: unknown; lineIndex: number } | undefined;
   let lastAssistant: { msg: AssistantMessage; lineIndex: number } | undefined;
@@ -347,6 +349,18 @@ export function parsePersistedSession(
 
     if (entry.type === "custom" && entry.customType === SUBAGENT_RUN_ENTRY_TYPE && entry.data) {
       const data = entry.data as SubagentRunLifecycleEntry;
+      if (data.state === "launch_rejected") {
+        // Keep the original line index: any newer messages still signal interrupted work.
+        if (latestLifecycle?.state === "running" && latestLifecycle.runId === data.runId) {
+          latestLifecycle = beforeLaunch;
+          latestLifecycleLineIndex = beforeLaunchLineIndex;
+        }
+        continue;
+      }
+      if (data.state === "running") {
+        beforeLaunch = latestLifecycle;
+        beforeLaunchLineIndex = latestLifecycleLineIndex;
+      }
       latestLifecycle = data;
       latestLifecycleLineIndex = i;
       if (!firstPrompt && typeof data.prompt === "string" && data.prompt.trim()) {

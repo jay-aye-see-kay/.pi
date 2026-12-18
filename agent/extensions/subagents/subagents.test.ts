@@ -677,6 +677,26 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
     }
   });
 
+  it("preserves the last result when a resume prompt does not start a run", async () => {
+    const env = setupManager();
+    try {
+      const agent = await env.manager.start({ prompt: "first" });
+      const original = await env.manager.wait(agent);
+      assert.equal(original.status, "completed");
+
+      await assert.rejects(env.manager.resume({ ...agent, prompt: "HANDLED" }), /disposition='handled'/);
+      assert.deepEqual(await env.manager.wait(agent), original);
+      assert.equal(env.manager.inspect(agent).status, "completed");
+      assert.equal(env.manager.list().agents[0].status, "completed");
+
+      await env.manager.resume({ ...agent, prompt: "second" });
+      assert.deepEqual(await env.manager.wait(agent), { ...agent, status: "completed", result: "Echo: second" });
+    } finally {
+      await env.manager.shutdown();
+      rmSync(env.root, { recursive: true, force: true });
+    }
+  });
+
   it("pushes background notification when nobody waits, and restores notification if wait is cancelled", async () => {
     const env = setupManager();
     try {
