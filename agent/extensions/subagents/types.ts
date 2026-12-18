@@ -1,73 +1,83 @@
-// ---------------------------------------------------------------------------
-// Shared types for the subagent extension
-// ---------------------------------------------------------------------------
+import type { ThinkingLevel } from "@earendil-works/pi-ai";
 
-/** One configured model: its full id (provider/model) and a description. */
-export interface AvailableModel {
+export type AgentThinkingLevel = "off" | ThinkingLevel;
+
+export type AgentStatus =
+  | "starting"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
+
+export type AgentResult =
+  | { id: string; status: "completed"; result: string }
+  | { id: string; status: "failed"; error: string }
+  | { id: string; status: "cancelled" }
+  | { id: string; status: "interrupted" };
+
+export type Activity =
+  | { message: string }
+  | {
+      tool: string;
+      args: Record<string, unknown>;
+      status: "running" | "completed" | "failed" | "cancelled";
+      durationMs?: number;
+      output?: string;
+    };
+
+export interface AgentSummary {
+  id: string;
+  prompt: string;
+  status: AgentStatus;
+  model?: string;
+  cwd?: string;
+  elapsedMs?: number;
+  turns: number;
+  currentTool?: string;
+  currentToolDurationMs?: number;
+}
+
+export interface AgentInspect extends AgentSummary {
+  sessionFile: string;
+  agentsViewId: string;
+  activity: Activity[];
+}
+
+export interface RecommendedModel {
   id: string;
   description: string;
 }
 
-export type ModelsConfig =
-  | { status: "disabled" } // key absent / settings unreadable — stay silent
-  | { status: "invalid"; message: string } // present but malformed — warn the user
-  | { status: "ok"; models: AvailableModel[] }; // ordered; models[0] is the default
+export type SubagentModelsConfig =
+  | { status: "absent"; models: [] }
+  | { status: "invalid"; message: string; models: [] }
+  | { status: "ok"; models: RecommendedModel[] };
 
-// ---------------------------------------------------------------------------
-// Telemetry
-// ---------------------------------------------------------------------------
-
-/** One subagent tool call: name + a one-line arg (input) summary. */
-export interface ToolCall {
-  tool: string;
-  summary: string;
-}
-
-/**
- * Live + final telemetry, attached to every result/update as `details` so the
- * renderers can draw it. `running` is true for in-flight snapshots (onUpdate)
- * and false for the terminal result.
- */
-export interface SubStats {
-  sessionId: string;
-  resuming: boolean;
-  cost: number;
-  tokensIn: number;
-  tokensOut: number;
-  turns: number;
-  calls: ToolCall[];
-  running: boolean;
-  text?: string;
-  error?: string;
-  exitCode?: number;
-}
-
-/** Totals accumulated across all subagent calls in the current session. */
-export interface SessionTotals {
-  count: number;
-  cost: number;
-  turns: number;
-}
-
-// ---------------------------------------------------------------------------
-// Running
-// ---------------------------------------------------------------------------
-
-export interface RunOptions {
-  sessionId: string;
-  resuming: boolean;
+export interface ModelListEntry {
+  id: string;
+  provider: string;
   model: string;
-  prompt: string;
-  sessionDir: string;
-  cwd: string;
-  signal?: AbortSignal;
+  name?: string;
+  description?: string;
+  recommended?: boolean;
+  thinkingLevels: AgentThinkingLevel[];
 }
 
-export interface SubagentOutcome {
-  stats: SubStats; // final snapshot (running: false)
-  finalText: string;
-  exitCode: number;
-  aborted: boolean;
-  spawnError?: Error;
-  stderr: string;
+export interface SubagentRunLifecycleEntry {
+  runId: string;
+  state: "running" | "completed" | "failed" | "cancelled" | "interrupted";
+  startedAt: number;
+  endedAt?: number;
+  prompt?: string;
+  result?: string;
+  error?: string;
 }
+
+export const SESSION_ID_RE = /^sub-[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$/;
+export const SUBAGENT_RUN_ENTRY_TYPE = "subagent-run";
+export const MAX_CONCURRENT_AGENTS = 8;
+export const BASH_WARNING_MS = 5 * 60_000;
+export const STARTUP_TIMEOUT_MS = 30_000;
+export const SHUTDOWN_GRACE_MS = 5_000;
+export const TRUNCATE_MAX_CHARS = 120;

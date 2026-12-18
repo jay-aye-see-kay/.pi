@@ -98,13 +98,38 @@ function readJson(path: string): Partial<SandboxConfig> {
 	}
 }
 
+function projectConfigDir(cwd: string): string {
+	return process.env.PI_SUBAGENT_SANDBOX_PROJECT_DIR ? resolve(process.env.PI_SUBAGENT_SANDBOX_PROJECT_DIR) : cwd;
+}
+
 function configPaths(cwd: string): { globalPath: string; projectPath: string } {
-	return { globalPath: join(getAgentDir(), "sandbox.json"), projectPath: join(cwd, ".pi", "sandbox.json") };
+	return { globalPath: join(getAgentDir(), "sandbox.json"), projectPath: join(projectConfigDir(cwd), ".pi", "sandbox.json") };
+}
+
+function resolveProjectFsPaths(fsCfg: FilesystemConfig | undefined, baseDir: string, cwd: string): FilesystemConfig | undefined {
+	if (!fsCfg || baseDir === cwd) return fsCfg;
+	const mapList = (list?: string[]) =>
+		list?.map((p) => {
+			if (p === "." || p === "./" || p.startsWith("/") || p.startsWith("~") || p.startsWith("*")) return p;
+			return resolve(baseDir, p);
+		});
+	return {
+		...fsCfg,
+		...(fsCfg.denyRead ? { denyRead: mapList(fsCfg.denyRead) } : {}),
+		...(fsCfg.allowRead ? { allowRead: mapList(fsCfg.allowRead) } : {}),
+		...(fsCfg.allowWrite ? { allowWrite: mapList(fsCfg.allowWrite) } : {}),
+		...(fsCfg.denyWrite ? { denyWrite: mapList(fsCfg.denyWrite) } : {}),
+	};
 }
 
 function loadConfig(cwd: string): SandboxConfig {
 	const { globalPath, projectPath } = configPaths(cwd);
-	const merged = [DEFAULT_CONFIG, readJson(globalPath), readJson(projectPath)].reduce<SandboxConfig>((acc, o) => ({
+	const rawProject = readJson(projectPath);
+	const projectCfg: Partial<SandboxConfig> = {
+		...rawProject,
+		...(rawProject.filesystem ? { filesystem: resolveProjectFsPaths(rawProject.filesystem, projectConfigDir(cwd), cwd) } : {}),
+	};
+	const merged = [DEFAULT_CONFIG, readJson(globalPath), projectCfg].reduce<SandboxConfig>((acc, o) => ({
 		mode: o.mode ?? acc.mode,
 		enabled: o.enabled ?? acc.enabled,
 		enableWeakerNetworkIsolation: o.enableWeakerNetworkIsolation ?? acc.enableWeakerNetworkIsolation,
@@ -374,8 +399,10 @@ export default function (pi: ExtensionAPI) {
 	const shellCommandPrefix = SettingsManager.create(cwd, getAgentDir()).getShellCommandPrefix();
 	const localBash = createBashTool(cwd, { commandPrefix: shellCommandPrefix });
 
+	const requireSandbox = process.env.PI_SUBAGENT_REQUIRE_SANDBOX === "1" || process.env.PI_SUBAGENT === "1";
 	let mode: Mode = "sandbox";
 	let sandboxOn = false; // OS sandbox initialised
+	let sandboxError: string | null = null;
 	let ctxRef: ExtensionContext | null = null;
 
 	// Runtime grants (in-memory, not visible to the agent), on top of config files.
@@ -537,6 +564,13 @@ export default function (pi: ExtensionAPI) {
 		label: "bash",
 		async execute(id, params, signal, onUpdate) {
 			if (mode !== "sandbox" || !sandboxOn) {
+				if (requireSandbox) {
+					return {
+						content: [{ type: "text", text: sandboxError ?? "Sandbox is required for subagents and is not active." }],
+						details: undefined,
+						isError: true,
+					};
+				}
 				return localBash.execute(id, params, signal, onUpdate); // prompt mode / disabled: run bare
 			}
 			// Unique per run so violations are attributed to this invocation only.
@@ -642,6 +676,17 @@ export default function (pi: ExtensionAPI) {
 
 	// ── tool_call: fs gates (sandbox) / confirm-everything (prompt) ─────────────
 	pi.on("tool_call", async (event, ctx) => {
+		if (requireSandbox && (mode !== "sandbox" || !sandboxOn)) {
+			if (
+				isToolCallEventType("read", event) ||
+				isToolCallEventType("write", event) ||
+				isToolCallEventType("edit", event) ||
+				isToolCallEventType("bash", event)
+			) {
+				return { block: true, reason: sandboxError ?? "Sandbox is required for subagents and is not active." };
+			}
+			return;
+		}
 		if (mode === "prompt") {
 			if (isToolCallEventType("read", event)) return confirmOnce(ctx, "read", event.input.path);
 			if (isToolCallEventType("write", event) || isToolCallEventType("edit", event)) return confirmOnce(ctx, "write", (event.input as { path: string }).path);
@@ -690,6 +735,9 @@ export default function (pi: ExtensionAPI) {
 
 	// ── user_bash (! commands) ──────────────────────────────────────────────────
 	pi.on("user_bash", async (event, ctx) => {
+		if (requireSandbox && (mode !== "sandbox" || !sandboxOn)) {
+			return { result: { output: sandboxError ?? "Sandbox is required for subagents and is not active.", exitCode: 1, cancelled: false, truncated: false } };
+		}
 		if (mode === "prompt") {
 			if (ctx.hasUI && !(await ctx.ui.confirm("Allow run?", event.command))) {
 				return { result: { output: "Denied by sandbox (prompt mode).", exitCode: 1, cancelled: false, truncated: false } };
@@ -699,6 +747,14 @@ export default function (pi: ExtensionAPI) {
 		if (sandboxOn) return { operations: sandboxedBashOps(shell, randomUUID()) };
 	});
 
+	function failClosed(ctx: ExtensionContext, reason: string): void {
+		sandboxError = reason;
+		sandboxOn = false;
+		ctx.ui.notify(reason, "error");
+		ctx.ui.setStatus("sandbox", ctx.ui.theme.fg("warning", "🔒 Sandbox failed (fail-closed)"));
+		ctx.shutdown();
+	}
+
 	// ── lifecycle ───────────────────────────────────────────────────────────────
 	pi.on("session_start", async (_e, ctx) => {
 		ctxRef = ctx;
@@ -706,21 +762,27 @@ export default function (pi: ExtensionAPI) {
 		mode = cfg.mode ?? "sandbox";
 
 		if (cfg.enabled === false) {
+			if (requireSandbox) return failClosed(ctx, "Sandbox disabled via config, but OS sandbox is required for subagents.");
 			ctx.ui.notify("Sandbox disabled via config", "info");
 			return;
 		}
 		if (mode === "prompt") {
+			if (requireSandbox) return failClosed(ctx, "Sandbox mode is 'prompt', but OS sandbox is required for subagents.");
 			setModeStatus(ctx);
 			return;
 		}
 		if (process.platform !== "darwin" && process.platform !== "linux") {
+			if (requireSandbox) return failClosed(ctx, `Sandbox not supported on ${process.platform}, but OS sandbox is required for subagents.`);
 			ctx.ui.notify(`Sandbox not supported on ${process.platform}`, "warning");
 			return;
 		}
 		try {
 			await initSandbox();
+			if (requireSandbox && ctx.mode === "rpc") ctx.ui.setStatus("subagent-sandbox", "active");
 		} catch (err) {
-			ctx.ui.notify(`Sandbox init failed: ${err instanceof Error ? err.message : err}`, "error");
+			const msg = `Sandbox init failed: ${err instanceof Error ? err.message : err}`;
+			if (requireSandbox) return failClosed(ctx, msg);
+			ctx.ui.notify(msg, "error");
 		}
 		setModeStatus(ctx);
 	});
@@ -764,6 +826,10 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	async function enterPromptMode(ctx: ExtensionContext): Promise<void> {
+		if (requireSandbox) {
+			ctx.ui.notify("Cannot disable OS sandbox in subagent mode.", "error");
+			return;
+		}
 		mode = "prompt";
 		if (sandboxOn) {
 			try { await resetSandbox(); } catch {}

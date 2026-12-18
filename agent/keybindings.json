@@ -55,7 +55,6 @@
   "// --- EXTENSION ACTIONS ---": "",
   "ext.intent.cycleMode": ["shift+tab"],
   "ext.snippets.expand": ["ctrl+j"],
-  "ext.subagent.toggle": ["ctrl+shift+a"],
   "ext.stash.swap": ["ctrl+s"],
   "ext.thinking.cycleBackward": ["ctrl+shift+u"],
 
