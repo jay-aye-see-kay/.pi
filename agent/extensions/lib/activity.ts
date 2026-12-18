@@ -17,14 +17,14 @@ export interface ActivityState {
   }[];
 }
 
-function footer(theme: Theme, kind: Kind, counts: ActivityState["counts"]) {
+function footer(theme: Theme, counts: ActivityState["counts"]) {
   const parts = [
     counts.running && theme.fg("mdLink", ` ${counts.running}`),
     counts.completed && theme.fg("success", ` ${counts.completed}`),
     counts.failed && theme.fg("error", ` ${counts.failed}`),
     counts.cancelled && theme.fg("dim", `⊘ ${counts.cancelled}`),
   ].filter(Boolean);
-  return parts.length ? `${sectionBadge(theme, kind === "jobs" ? "" : "")} ${parts.join(" ")}` : undefined;
+  return parts.length ? `${sectionBadge(theme, "")} ${parts.join(" ")}` : undefined;
 }
 
 function duration(ms: number): string {
@@ -73,8 +73,8 @@ export class ActivityUi {
     this.ui = ui;
   }
 
-  update({ counts, active }: ActivityState) {
-    const status = footer(this.ui.theme, this.kind, counts);
+  update({ active, counts }: { active: ActivityState["active"]; counts?: ActivityState["counts"] }) {
+    const status = counts && footer(this.ui.theme, counts);
     if (this.status !== status) {
       this.status = status;
       this.ui.setStatus(this.kind, status);
@@ -102,6 +102,6 @@ export class ActivityUi {
 
   dispose() {
     this.ui.setWidget(this.kind, undefined);
-    this.ui.setStatus(this.kind, undefined);
+    if (this.status) this.ui.setStatus(this.kind, undefined);
   }
 }

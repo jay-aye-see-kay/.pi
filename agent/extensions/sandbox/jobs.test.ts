@@ -192,6 +192,7 @@ test("only user steering detaches; no more caller updates, repeatable waits supp
 	await emit("input", { source: "interactive", streamingBehavior: "steer" });
 	const running = await bash;
 	assert.deepEqual(running, { status: "running", id: "job-1" });
+	assert(!statuses.has("jobs"));
 	const widget = widgets.get("jobs")!({ requestRender() {} }, { fg: (_: string, text: string) => text });
 	t.after(() => widget.dispose());
 	assert.match(widget.render(80)[0], /job-1 · test/);
@@ -205,7 +206,7 @@ test("only user steering detaches; no more caller updates, repeatable waits supp
 	assert.deepEqual(await call("jobs__wait", arg), results[0]);
 	assert.equal(updates, before);
 	assert(!widgets.get("jobs"));
-	assert.match(statuses.get("jobs")!, / 1/);
+	assert(!statuses.has("jobs"));
 	assert.deepEqual(messages, []);
 });
 

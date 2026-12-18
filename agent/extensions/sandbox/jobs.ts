@@ -182,13 +182,11 @@ export class BashJobs {
 
 	private refresh() {
 		if (!this.ui || this.closed) return;
-		const counts = { running: 0, completed: 0, failed: 0, cancelled: 0 };
 		const active: ActivityState["active"] = [];
 		for (const { view: { id, status, startedAt, uiLabel } } of this.history.values()) {
-			counts[status]++;
 			if (status === "running") active.push({ id, startedAt, uiLabel: `${id} · ${uiLabel}` });
 		}
-		this.ui.update({ counts, active });
+		this.ui.update({ active });
 	}
 
 	private get(id: string) {
