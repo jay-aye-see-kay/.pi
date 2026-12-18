@@ -5,6 +5,7 @@
  *   node --test agent/extensions/subagents/subagents.test.ts
  */
 import assert from "node:assert/strict";
+import type { SubagentUiState } from "./ui";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -44,9 +45,9 @@ registerHooks({
     if (specifier === "@earendil-works/pi-coding-agent") {
       return { url: pathToFileURL(join(PI_ROOT, "dist", "index.js")).href, shortCircuit: true };
     }
-    if (specifier === "@earendil-works/pi-ai") {
+    if (specifier === "@earendil-works/pi-tui" || specifier === "@earendil-works/pi-ai") {
       return {
-        url: pathToFileURL(join(PI_ROOT, "node_modules", "@earendil-works", "pi-ai", "dist", "index.js")).href,
+        url: pathToFileURL(join(PI_ROOT, "node_modules", specifier, "dist", "index.js")).href,
         shortCircuit: true,
       };
     }
@@ -597,7 +598,7 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
 
     const notifications: Array<{ customType: string; content: string; details?: unknown }> = [];
     const usages: Array<{ kind: string; provider: string; model: string; usage: any; note?: string }> = [];
-    const footerUpdates: Array<string | undefined> = [];
+    const uiUpdates: SubagentUiState[] = [];
 
     if (opts.extraEnvMode) process.env.FAKE_RPC_MODE = opts.extraEnvMode;
     else delete process.env.FAKE_RPC_MODE;
@@ -620,8 +621,8 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
         appendUsage: (record) => {
           usages.push(record);
         },
-        setFooterStatus: (text) => {
-          footerUpdates.push(text);
+        onUiChange: (state) => {
+          uiUpdates.push(state);
         },
       },
       {
@@ -634,10 +635,10 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
       },
     );
 
-    return { root, agentDir, parentCwd, childSubdir, manager, notifications, usages, footerUpdates, links };
+    return { root, agentDir, parentCwd, childSubdir, manager, notifications, usages, uiUpdates, links };
   }
 
-  it("supports start, wait, repeated wait, resume, usage accounting, and footer counts", async () => {
+  it("supports start, wait, repeated wait, resume, usage accounting, and UI state", async () => {
     const env = setupManager();
     try {
       const { id } = await env.manager.start({ prompt: "hello world", cwd: "sub" });
@@ -657,8 +658,10 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
       assert.equal(env.usages.length, 1);
       assert.equal(env.usages[0].usage.totalTokens, 125);
 
-      // Footer shows 0/1
-      assert.equal(env.footerUpdates.at(-1), "🤖 0/1");
+      assert.deepEqual(env.uiUpdates.at(-1), {
+        counts: { running: 0, completed: 1, failed: 0, cancelled: 0 },
+        active: [],
+      });
 
       // Inspect shows persisted session & AgentsView ID
       const info = env.manager.inspect({ id });
@@ -677,7 +680,10 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
       assert.deepEqual(env.links, [[`pi:${id}`, "pi:parent-session-1"]]);
       assert.equal(env.usages.length, 2);
       assert.equal(env.usages[1].usage.totalTokens, 125);
-      assert.equal(env.footerUpdates.at(-1), "🤖 0/1");
+      assert.deepEqual(env.uiUpdates.at(-1), {
+        counts: { running: 0, completed: 1, failed: 0, cancelled: 0 },
+        active: [],
+      });
     } finally {
       await env.manager.shutdown();
       rmSync(env.root, { recursive: true, force: true });
@@ -694,6 +700,7 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
       await assert.rejects(env.manager.resume({ ...agent, prompt: "HANDLED" }), /disposition='handled'/);
       assert.deepEqual(await env.manager.wait(agent), original);
       assert.equal(env.manager.inspect(agent).status, "completed");
+      assert.deepEqual(env.uiUpdates.at(-1)?.counts, { running: 0, completed: 1, failed: 0, cancelled: 0 });
       assert.equal(env.manager.list().agents[0].status, "completed");
 
       await env.manager.resume({ ...agent, prompt: "second" });
@@ -749,6 +756,53 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
       delete process.env.FAKE_RPC_MODE;
       await envNoSb.manager.shutdown();
       rmSync(envNoSb.root, { recursive: true, force: true });
+    }
+  });
+
+  it("counts interrupted history as failed in the startup UI snapshot", async () => {
+    const env = setupManager();
+    try {
+      createInitialSessionFile(
+        join(env.agentDir, "subagent-sessions", "parent-session-1"),
+        "sub-interrupted",
+        env.parentCwd,
+      );
+      env.manager.updateFooter();
+      assert.deepEqual(env.uiUpdates.at(-1), {
+        counts: { running: 0, completed: 0, failed: 1, cancelled: 0 },
+        active: [],
+      });
+    } finally {
+      await env.manager.shutdown();
+      rmSync(env.root, { recursive: true, force: true });
+    }
+  });
+
+  it("publishes labelled active agents and tool changes, preserving labels on in-memory resume", async () => {
+    const env = setupManager();
+    try {
+      const { id } = await env.manager.start({ prompt: "HOLD", uiLabel: "Custom task" });
+      const deadline = Date.now() + 2000;
+      let active: SubagentUiState["active"][number] | undefined;
+      while (Date.now() < deadline) {
+        active = env.uiUpdates.at(-1)?.active.find(agent => agent.id === id);
+        if (active?.currentTool) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(active?.uiLabel, "Custom task");
+      assert.equal(active?.currentTool, "read");
+      assert.equal(typeof active?.currentToolStartedAt, "number");
+
+      await env.manager.stop({ id });
+      assert.equal(env.uiUpdates.at(-1)?.counts.cancelled, 1);
+
+      await env.manager.resume({ id, prompt: "HOLD" });
+      const resumed = env.uiUpdates.at(-1)?.active.find(agent => agent.id === id);
+      assert.equal(resumed?.uiLabel, "Custom task");
+      await env.manager.stop({ id });
+    } finally {
+      await env.manager.shutdown();
+      rmSync(env.root, { recursive: true, force: true });
     }
   });
 

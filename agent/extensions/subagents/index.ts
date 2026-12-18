@@ -10,6 +10,11 @@ import { promisify } from "node:util";
 import { Type } from "typebox";
 import { readSubagentModels } from "./config";
 import { SubagentManager } from "./manager";
+import { SubagentUi } from "./ui";
+
+const uiLabel = Type.Optional(Type.String({
+  description: "Short task label for the user's UI, e.g. 'Review authentication'.",
+}));
 
 type Json = NonNullable<AgentToolResult<unknown>["structuredContent"]>;
 const toJson = (v: unknown): Json => JSON.parse(JSON.stringify(v));
@@ -134,11 +139,13 @@ export default function (pi: ExtensionAPI) {
   }
 
   let ctxRef: ExtensionContext | null = null;
+  let ui: SubagentUi | undefined;
   let manager: SubagentManager | null = null;
 
   function ensureManager(ctx: ExtensionContext): SubagentManager {
     ctxRef = ctx;
     if (!manager) {
+      if (ctx.mode === "tui") ui = new SubagentUi(ctx.ui);
       manager = new SubagentManager({
         getAgentDir: () => getAgentDir(),
         getParentSessionId: () => ctxRef!.sessionManager.getSessionId(),
@@ -149,7 +156,7 @@ export default function (pi: ExtensionAPI) {
         getAvailableModels: () => ctxRef!.modelRegistry.getAvailable(),
         sendMessage: (message, options) => pi.sendMessage(message, options),
         appendUsage: (record) => pi.appendUsage(record),
-        setFooterStatus: (text) => ctxRef?.ui.setStatus("subagents", text),
+        onUiChange: ui?.update.bind(ui),
       });
     }
     return manager;
@@ -170,7 +177,8 @@ export default function (pi: ExtensionAPI) {
     if (current) {
       await current.shutdown();
     }
-    ctxRef?.ui.setStatus("subagents", undefined);
+    ui?.dispose();
+    ui = undefined;
     ctxRef = null;
   });
 
@@ -192,6 +200,7 @@ export default function (pi: ExtensionAPI) {
       "Defaults to the parent working directory and configured recommended model. Resolves once the child accepts the prompt.",
     parameters: Type.Object({
       prompt: Type.String({ description: "Self-contained prompt for the child agent." }),
+      uiLabel,
       model: Type.Optional(Type.String({ description: "Optional provider/model ID (any available model)." })),
       thinking: Type.Optional(Type.String({ description: "Optional thinking level supported by the model." })),
       cwd: Type.Optional(
@@ -217,6 +226,7 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       id: Type.String({ description: "Child session ID (e.g. 'sub-1a2b3c4d')." }),
       prompt: Type.String({ description: "Prompt for the next turn." }),
+      uiLabel,
       model: Type.Optional(Type.String({ description: "Optional provider/model ID override." })),
       thinking: Type.Optional(Type.String({ description: "Optional thinking level override." })),
     }),

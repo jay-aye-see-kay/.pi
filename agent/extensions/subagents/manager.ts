@@ -26,6 +26,7 @@ import {
 } from "./history";
 import { resolveChildCwd, verifySandboxPolicy } from "./paths";
 import { RpcSubprocess, type RpcExitInfo } from "./rpc";
+import type { SubagentUiState } from "./ui";
 import {
   BASH_WARNING_MS,
   MAX_CONCURRENT_AGENTS,
@@ -35,6 +36,7 @@ import {
   type AgentInspect,
   type AgentResult,
   type AgentSummary,
+  type AgentStatus,
   type ModelListEntry,
   type RecommendedModel,
 } from "./types";
@@ -51,7 +53,7 @@ export interface RuntimeHooks {
     options: { triggerTurn: true; deliverAs: "steer" },
   ): void;
   appendUsage(record: UsageRecord): void;
-  setFooterStatus(text: string | undefined): void;
+  onUiChange?(state: SubagentUiState): void;
 }
 
 export interface ManagerTestOverrides {
@@ -148,8 +150,11 @@ export class SubagentManager {
   private readonly overrides: ManagerTestOverrides;
 
   private activeSlots = 0;
-  private readonly startingIds = new Set<string>();
+  private readonly startingAgents = new Map<string, { uiLabel: string; startedAt: number }>();
   private readonly liveRuns = new Map<string, LiveRun>();
+  private readonly uiLabels = new Map<string, string>();
+  private readonly historyStatuses = new Map<string, AgentStatus>();
+  private historyCached = false;
   private readonly launching = new Set<RpcSubprocess>();
   private shuttingDown = false;
 
@@ -181,14 +186,40 @@ export class SubagentManager {
   }
 
   updateFooter(): void {
-    if (this.shuttingDown) return;
-    const running = this.liveRuns.size + this.startingIds.size;
-    // Count names, not transcripts: a footer update should never read full histories.
-    const ids = new Set(listParentSessionFiles(this.bucketDir).map(file => file.slice(file.lastIndexOf("_") + 1, -6)));
-    for (const id of this.startingIds) ids.add(id);
-    for (const id of this.liveRuns.keys()) ids.add(id);
-    const total = ids.size;
-    this.hooks.setFooterStatus(total === 0 && running === 0 ? undefined : `🤖 ${running}/${total}`);
+    if (this.shuttingDown || !this.hooks.onUiChange) return;
+    if (!this.historyCached) {
+      this.historyCached = true;
+      for (const file of listParentSessionFiles(this.bucketDir)) {
+        const snapshot = parsePersistedSession(file, null);
+        if (snapshot) this.historyStatuses.set(snapshot.id, snapshot.status);
+      }
+    }
+
+    const active = [
+      ...[...this.startingAgents].map(([id, agent]) => ({
+        id,
+        uiLabel: agent.uiLabel,
+        startedAt: agent.startedAt,
+        starting: true,
+      })),
+      ...[...this.liveRuns.values()].map((run) => {
+        const tool = this.currentToolInfo(run);
+        return {
+          id: run.id,
+          uiLabel: this.uiLabels.get(run.id) ?? collapsePrompt(run.prompt),
+          startedAt: run.startedAt,
+          ...(tool ? { currentTool: tool.tool, currentToolStartedAt: tool.startedAt } : {}),
+        };
+      }),
+    ].sort((a, b) => a.startedAt - b.startedAt);
+    const counts = { running: active.length, completed: 0, failed: 0, cancelled: 0 };
+    for (const [id, status] of this.historyStatuses) {
+      if (this.startingAgents.has(id) || this.liveRuns.has(id)) continue;
+      if (status === "completed") counts.completed++;
+      else if (status === "failed" || status === "interrupted") counts.failed++;
+      else if (status === "cancelled") counts.cancelled++;
+    }
+    this.hooks.onUiChange({ counts, active });
   }
 
   private reserveSlotSync(): void {
@@ -213,7 +244,7 @@ export class SubagentManager {
   // -------------------------------------------------------------------------
 
   async start(
-    params: { prompt: string; model?: string; thinking?: string; cwd?: string },
+    params: { prompt: string; model?: string; thinking?: string; cwd?: string; uiLabel?: string },
     signal?: AbortSignal,
   ): Promise<{ id: string }> {
     const prompt = params.prompt?.trim();
@@ -239,14 +270,16 @@ export class SubagentManager {
     const id = `sub-${randomUUID().slice(0, 8)}`;
     const runId = randomUUID();
     const bucket = this.bucketDir;
-    this.startingIds.add(id);
+    const startedAt = Date.now();
+    const uiLabel = params.uiLabel?.trim() || collapsePrompt(prompt);
+    this.uiLabels.set(id, uiLabel);
+    this.startingAgents.set(id, { uiLabel, startedAt });
     this.updateFooter();
 
     let sessionFile: string | undefined;
     try {
       const parentId = this.hooks.getParentSessionId();
       sessionFile = createInitialSessionFile(bucket, id, childCwd);
-      const startedAt = Date.now();
       const args = [
         ...(this.overrides.baseArgs ?? []),
         "--mode",
@@ -280,7 +313,8 @@ export class SubagentManager {
       void this.hooks.linkSubagent(`pi:${id}`, `pi:${parentId}`).catch(() => {});
       return { id };
     } catch (err) {
-      this.startingIds.delete(id);
+      this.startingAgents.delete(id);
+      this.uiLabels.delete(id);
       releaseLock(bucket, id, runId);
       if (sessionFile) {
         try {
@@ -296,7 +330,7 @@ export class SubagentManager {
   }
 
   async resume(
-    params: { id: string; prompt: string; model?: string; thinking?: string },
+    params: { id: string; prompt: string; model?: string; thinking?: string; uiLabel?: string },
     signal?: AbortSignal,
   ): Promise<{ id: string }> {
     const id = validateSessionId(params.id);
@@ -312,7 +346,7 @@ export class SubagentManager {
     }
 
     // Prevent concurrent writers (both in-memory and orphan PID lockfile).
-    if (this.liveRuns.has(id) || this.startingIds.has(id)) {
+    if (this.liveRuns.has(id) || this.startingAgents.has(id)) {
       throw new Error(`Agent '${id}' is already running. Only one run may write to a session at a time.`);
     }
     const existingLock = readActiveLock(bucket, id);
@@ -353,11 +387,14 @@ export class SubagentManager {
     // Reserve concurrency slot & session exclusivity synchronously before async work.
     this.reserveSlotSync();
     const runId = randomUUID();
-    this.startingIds.add(id);
+    const startedAt = Date.now();
+    const previousLabel = this.uiLabels.get(id);
+    const uiLabel = params.uiLabel?.trim() || previousLabel || collapsePrompt(prompt);
+    this.uiLabels.set(id, uiLabel);
+    this.startingAgents.set(id, { uiLabel, startedAt });
     this.updateFooter();
 
     try {
-      const startedAt = Date.now();
       const args = [
         ...(this.overrides.baseArgs ?? []),
         "--mode",
@@ -384,7 +421,9 @@ export class SubagentManager {
 
       return { id };
     } catch (err) {
-      this.startingIds.delete(id);
+      this.startingAgents.delete(id);
+      if (previousLabel) this.uiLabels.set(id, previousLabel);
+      else this.uiLabels.delete(id);
       releaseLock(bucket, id, runId);
       this.releaseSlot();
       this.updateFooter();
@@ -408,7 +447,7 @@ export class SubagentManager {
       }
     }
 
-    if (this.startingIds.has(id)) throw new Error(`Agent ${id} is still starting.`);
+    if (this.startingAgents.has(id)) throw new Error(`Agent ${id} is still starting.`);
 
     const bucket = this.bucketDir;
     const sessionFile = findParentSessionFile(bucket, id);
@@ -459,7 +498,7 @@ export class SubagentManager {
       });
     }
 
-    for (const id of this.startingIds) {
+    for (const id of this.startingAgents.keys()) {
       if (!byId.has(id)) {
         byId.set(id, {
           id,
@@ -631,7 +670,7 @@ export class SubagentManager {
     );
     await Promise.allSettled(starting.map(rpc => rpc.waitForExit()));
     this.liveRuns.clear();
-    this.startingIds.clear();
+    this.startingAgents.clear();
     this.activeSlots = 0;
   }
 
@@ -743,7 +782,7 @@ export class SubagentManager {
       }
 
       // Register in liveRuns BEFORE sending prompt so fast events are captured cleanly.
-      this.startingIds.delete(opts.id);
+      this.startingAgents.delete(opts.id);
       this.liveRuns.set(opts.id, run);
 
       const promptRes = await rpc.prompt(opts.prompt, remainingMs(), opts.signal);
@@ -821,6 +860,7 @@ export class SubagentManager {
           startedAt: Date.now(),
           parentToolCallId: event.parentToolCallId,
         });
+        this.updateFooter();
 
         if (event.toolName === "bash") {
           this.startBashWarningTimer(run, event.toolCallId);
@@ -830,6 +870,7 @@ export class SubagentManager {
 
       case "tool_execution_end": {
         run.activeTools.delete(event.toolCallId);
+        this.updateFooter();
         const timer = run.bashTimers.get(event.toolCallId);
         if (timer) {
           clearTimeout(timer);
@@ -943,6 +984,7 @@ export class SubagentManager {
 
     releaseLock(run.bucketDir, run.id, run.runId);
     this.liveRuns.delete(run.id);
+    this.historyStatuses.set(run.id, result.status);
     this.releaseSlot();
     this.updateFooter();
 
@@ -1005,13 +1047,17 @@ export class SubagentManager {
     run.bashTimers.clear();
   }
 
-  private currentToolInfo(run: LiveRun): { tool: string; durationMs: number } | undefined {
+  private currentToolInfo(run: LiveRun): { tool: string; startedAt: number; durationMs: number } | undefined {
     let latest: ActiveToolCall | undefined;
     for (const t of run.activeTools.values()) {
       if (!latest || t.startedAt >= latest.startedAt) latest = t;
     }
     if (!latest) return undefined;
-    return { tool: latest.tool, durationMs: Math.max(0, Date.now() - latest.startedAt) };
+    return {
+      tool: latest.tool,
+      startedAt: latest.startedAt,
+      durationMs: Math.max(0, Date.now() - latest.startedAt),
+    };
   }
 }
 

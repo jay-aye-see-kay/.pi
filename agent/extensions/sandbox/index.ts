@@ -46,6 +46,7 @@ import type { BashOperations, ExtensionAPI, ExtensionContext } from "@earendil-w
 import { createBashTool, DynamicBorder, getAgentDir, getShellConfig, isToolCallEventType, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Container, type SelectItem, SelectList, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { sectionBadge } from "../lib/section-badge";
 
 // ── Config ──────────────────────────────────────────────────────────────────
 
@@ -804,7 +805,7 @@ export default function (pi: ExtensionAPI) {
 		const cfg = loadConfig(cwd);
 		const n = cfg.network?.allowedDomains?.length ?? 0;
 		const w = cfg.filesystem?.allowWrite?.length ?? 0;
-		ctx.ui.setStatus("sandbox", ctx.ui.theme.fg("accent", `🔒 Sandbox: ${n} domains, ${w} write paths`));
+		ctx.ui.setStatus("sandbox", `${sectionBadge(ctx.ui.theme, "")} ${ctx.ui.theme.fg("muted", `${n} domains, ${w} write paths`)}`);
 	}
 
 	async function enterSandboxMode(ctx: ExtensionContext): Promise<void> {

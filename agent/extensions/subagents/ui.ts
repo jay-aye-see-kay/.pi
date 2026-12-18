@@ -1,0 +1,102 @@
+import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { stripVTControlCharacters } from "node:util";
+import { sectionBadge } from "../lib/section-badge";
+
+export interface SubagentUiState {
+  counts: { running: number; completed: number; failed: number; cancelled: number };
+  active: {
+    id: string;
+    uiLabel: string;
+    startedAt: number;
+    starting?: boolean;
+    currentTool?: string;
+    currentToolStartedAt?: number;
+  }[];
+}
+
+function footer(theme: Theme, counts: SubagentUiState["counts"]) {
+  const parts = [
+    counts.running && theme.fg("mdLink", ` ${counts.running}`),
+    counts.completed && theme.fg("success", ` ${counts.completed}`),
+    counts.failed && theme.fg("error", ` ${counts.failed}`),
+    counts.cancelled && theme.fg("dim", `⊘ ${counts.cancelled}`),
+  ].filter(Boolean);
+  return parts.length ? `${sectionBadge(theme, "")} ${parts.join(" ")}` : undefined;
+}
+
+function duration(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
+}
+
+function singleLine(value: string) {
+  return stripVTControlCharacters(value).replace(/[\p{Cc}\s]+/gu, " ").trim();
+}
+
+function column(text: string, width: number) {
+  const value = truncateToWidth(text, width, "…");
+  return value + " ".repeat(Math.max(0, width - visibleWidth(value)));
+}
+
+function renderRows(active: SubagentUiState["active"], theme: Theme, width: number) {
+  const now = Date.now();
+  const spinner = theme.fg("mdLink", "  ");
+  const toolWidth = width < 40 ? 0 : Math.floor(width * 0.32);
+  const labelWidth = width - visibleWidth(spinner) - toolWidth - 9;
+  return active.map((agent) => {
+    const label = singleLine(agent.uiLabel) || agent.id;
+    const elapsed = duration(now - agent.startedAt);
+    if (labelWidth < 2) return truncateToWidth(spinner + label, width, "…");
+
+    let activity = agent.starting ? "starting" : singleLine(agent.currentTool ?? "");
+    const toolMs = now - (agent.currentToolStartedAt ?? now);
+    if (agent.currentTool && toolMs >= 3000) activity += theme.fg("dim", ` · ${duration(toolMs)}`);
+    return spinner + column(label, labelWidth - 1) + " " +
+      (toolWidth ? theme.fg("muted", column(activity, toolWidth)) : "") +
+      theme.fg("muted", elapsed.padStart(9));
+  });
+}
+
+export class SubagentUi {
+  private ui: ExtensionContext["ui"];
+  private active: SubagentUiState["active"] = [];
+  private redraw?: () => void;
+  private status?: string;
+
+  constructor(ui: ExtensionContext["ui"]) {
+    this.ui = ui;
+  }
+
+  update({ counts, active }: SubagentUiState) {
+    const status = footer(this.ui.theme, counts);
+    if (this.status !== status) {
+      this.status = status;
+      this.ui.setStatus("subagents", status);
+    }
+    this.active = active;
+    if (!active.length) {
+      if (this.redraw) this.ui.setWidget("subagents", undefined);
+    } else if (this.redraw) {
+      this.redraw();
+    } else {
+      this.ui.setWidget("subagents", (tui, theme) => {
+        this.redraw = () => tui.requestRender();
+        const timer = setInterval(this.redraw, 1000);
+        return {
+          render: (width) => renderRows(this.active, theme, Math.min(width, 80)),
+          invalidate() {},
+          dispose: () => {
+            clearInterval(timer);
+            this.redraw = undefined;
+          },
+        };
+      }, { placement: "belowEditor" });
+    }
+  }
+
+  dispose() {
+    this.ui.setWidget("subagents", undefined);
+    this.ui.setStatus("subagents", undefined);
+  }
+}
