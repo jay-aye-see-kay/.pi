@@ -34,5 +34,6 @@
   "treeFilterMode": "no-tools",
   "sessionTitle": {
     "model": "github-copilot/claude-haiku-5.5"
-  }
+  },
+  "steeringMode": "all"
 }

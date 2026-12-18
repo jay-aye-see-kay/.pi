@@ -15,6 +15,7 @@
   },
   "collapseChangelog": true,
   "tuiMode": "fullscreen",
+  "steeringMode": "all",
   "treeFilterMode": "no-tools",
   "sessionTitle": {
     "model": "opencode-go/claude-haiku-5.5"
