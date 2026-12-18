@@ -502,7 +502,9 @@ describe("history, truncation, nested calls, and crash recovery", () => {
     const root = makeTmpDir("history");
     try {
       const bucket = join(root, "subagent-sessions", "parent-1");
-      const file = createInitialSessionFile(bucket, "sub-aabbccdd", root, "/parent.jsonl", "parent-1");
+      const file = createInitialSessionFile(bucket, "sub-aabbccdd", root);
+      const header = JSON.parse(readFileSync(file, "utf8"));
+      assert.ok(!("parentSession" in header) && !("branchedFrom" in header));
 
       // Simulate a run where parent crashed while tool was in flight after one completed codemode call
       const entries = [
@@ -600,11 +602,15 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
     if (opts.extraEnvMode) process.env.FAKE_RPC_MODE = opts.extraEnvMode;
     else delete process.env.FAKE_RPC_MODE;
 
+    const links: string[][] = [];
     const manager = new SubagentManager(
       {
         getAgentDir: () => agentDir,
         getParentSessionId: () => "parent-session-1",
-        getParentSessionFile: () => join(root, "parent-session-1.jsonl"),
+        linkSubagent: async (child, parent) => {
+          links.push([child, parent]);
+          throw new Error("spawn agentsview ENOENT");
+        },
         getParentCwd: () => parentCwd,
         getParentModel: () => TEST_MODELS[0],
         getAvailableModels: () => TEST_MODELS,
@@ -628,7 +634,7 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
       },
     );
 
-    return { root, agentDir, parentCwd, childSubdir, manager, notifications, usages, footerUpdates };
+    return { root, agentDir, parentCwd, childSubdir, manager, notifications, usages, footerUpdates, links };
   }
 
   it("supports start, wait, repeated wait, resume, usage accounting, and footer counts", async () => {
@@ -668,6 +674,7 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
         assert.ok(res3.result.includes("depth=1"));
         assert.ok(res3.result.includes("req=1"));
       }
+      assert.deepEqual(env.links, [[`pi:${id}`, "pi:parent-session-1"]]);
       assert.equal(env.usages.length, 2);
       assert.equal(env.usages[1].usage.totalTokens, 125);
       assert.equal(env.footerUpdates.at(-1), "🤖 0/1");

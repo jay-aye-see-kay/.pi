@@ -42,7 +42,7 @@ import {
 export interface RuntimeHooks {
   getAgentDir(): string;
   getParentSessionId(): string;
-  getParentSessionFile(): string | undefined;
+  linkSubagent(child: string, parent: string): Promise<unknown>;
   getParentCwd(): string;
   getParentModel(): Model<Api> | undefined;
   getAvailableModels(): readonly Model<Api>[];
@@ -244,13 +244,8 @@ export class SubagentManager {
 
     let sessionFile: string | undefined;
     try {
-      sessionFile = createInitialSessionFile(
-        bucket,
-        id,
-        childCwd,
-        this.hooks.getParentSessionFile(),
-        this.hooks.getParentSessionId(),
-      );
+      const parentId = this.hooks.getParentSessionId();
+      sessionFile = createInitialSessionFile(bucket, id, childCwd);
       const startedAt = Date.now();
       const args = [
         ...(this.overrides.baseArgs ?? []),
@@ -281,6 +276,8 @@ export class SubagentManager {
         signal,
       });
 
+      // AgentsView is optional. Never wait for it or fail an accepted launch.
+      void this.hooks.linkSubagent(`pi:${id}`, `pi:${parentId}`).catch(() => {});
       return { id };
     } catch (err) {
       this.startingIds.delete(id);

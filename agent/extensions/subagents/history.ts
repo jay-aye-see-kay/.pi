@@ -64,27 +64,20 @@ export function listParentSessionFiles(bucketDir: string): string[] {
   }
 }
 
-export function createInitialSessionFile(
-  bucketDir: string,
-  id: string,
-  cwd: string,
-  parentSessionFile: string | undefined,
-  parentSessionId: string,
-): string {
+export function createInitialSessionFile(bucketDir: string, id: string, cwd: string): string {
   validateSessionId(id);
   mkdirSync(bucketDir, { recursive: true });
   const timestamp = new Date().toISOString();
   const fileTimestamp = timestamp.replace(/[:.]/g, "-");
   const sessionFile = join(bucketDir, `${fileTimestamp}_${id}.jsonl`);
-  const header: Record<string, unknown> = {
+  // Fresh conversations aren't forks. Pi fork metadata overrides AgentsView's launcher link.
+  const header = {
     type: "session",
     version: CURRENT_SESSION_VERSION,
     id,
     timestamp,
     cwd,
   };
-  if (parentSessionFile) header.parentSession = parentSessionFile;
-  if (!parentSessionFile && parentSessionId) header.branchedFrom = parentSessionId;
   writeFileSync(sessionFile, JSON.stringify(header) + "\n", "utf8");
   return sessionFile;
 }

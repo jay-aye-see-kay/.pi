@@ -5,6 +5,8 @@ import type {
   ToolNamespace,
 } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { Type } from "typebox";
 import { readSubagentModels } from "./config";
 import { SubagentManager } from "./manager";
@@ -140,7 +142,8 @@ export default function (pi: ExtensionAPI) {
       manager = new SubagentManager({
         getAgentDir: () => getAgentDir(),
         getParentSessionId: () => ctxRef!.sessionManager.getSessionId(),
-        getParentSessionFile: () => ctxRef!.sessionManager.getSessionFile(),
+        linkSubagent: (child, parent) =>
+          promisify(execFile)("agentsview", ["session", "parent", child, parent], { timeout: 5_000 }),
         getParentCwd: () => ctxRef!.cwd,
         getParentModel: () => ctxRef!.model,
         getAvailableModels: () => ctxRef!.modelRegistry.getAvailable(),
