@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { stripVTControlCharacters } from "node:util";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 
 await import(new URL("../lib/test-pi.ts", import.meta.url).href);
@@ -136,6 +137,27 @@ test("Pi SDK: direct and codemode share bash; jobs survive the launching script"
 	await assert.rejects(script('return await tools.bash({command:":",awsProfile:"invalid"})'), /awsProfile/);
 	assert.match(await script('return await tools.bash({command:"sleep 1; printf done", waitSec:0})'), /job-1/);
 	assert.match(await script('return await tools.jobs__wait({id:"job-1"})'), /done/);
+});
+
+test("AWS calls show the profile above the command", async t => {
+	const { definitions } = await fixture(t);
+	const { initTheme } = await import("@earendil-works/pi-coding-agent");
+	initTheme("light");
+	const bash = definitions.get("bash")!;
+	const theme = { fg: (_: string, text: string) => text };
+	const state = {};
+	let lastComponent: unknown;
+	const render = (args: object) => {
+		const ctx = { args, state, lastComponent, invalidate() {} };
+		const component = bash.renderCall!(args as never, theme as never, ctx as never);
+		lastComponent = component;
+		return component.render(80).map(line => stripVTControlCharacters(line).trimEnd());
+	};
+	// Arguments stream in, so the profile can arrive after the command.
+	assert.deepEqual(render({ command: "aws s3 ls" }), ["$ aws s3 ls"]);
+	assert.deepEqual(render({ command: "aws s3 ls", awsProfile: "test" }), ["AWS test", "$ aws s3 ls"]);
+	assert.deepEqual(render({ command: "aws s3 ls", awsProfile: "test", awsRegion: "us-west-2" }),
+		["AWS test · us-west-2", "$ aws s3 ls"]);
 });
 
 test("one native definition, prompt gate, fast results and profile validation", async t => {

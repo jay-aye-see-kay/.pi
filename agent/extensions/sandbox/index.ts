@@ -573,10 +573,13 @@ export default function (pi: ExtensionAPI) {
 			uiLabel: Type.Optional(Type.String({ description: "Short activity label for a background command" })),
 		}),
 		renderCall(args, theme, ctx) {
-			const command = args.awsProfile && args.command
-				? `[AWS ${args.awsProfile}${args.awsRegion ? " " + args.awsRegion : ""}] ${args.command}`
-				: args.command;
-			return localBash.renderCall!({ ...args, command }, theme, ctx);
+			if (!args.awsProfile) return localBash.renderCall!(args, theme, ctx);
+			const header = ["AWS " + args.awsProfile, args.awsRegion].filter(Boolean).join(" · ");
+			const component = new Container();
+			component.addChild(new Text(theme.fg("accent", header), 0, 0));
+			// lastComponent is our container, not the Text that Pi's renderer reuses.
+			component.addChild(localBash.renderCall!(args, theme, { ...ctx, lastComponent: undefined }));
+			return component;
 		},
 		outputSchema: Type.Union([running, Type.Intersect([localBash.outputSchema!, finished])]),
 		promptGuidelines: [
