@@ -581,7 +581,7 @@ export default function (pi: ExtensionAPI) {
 		outputSchema: Type.Union([running, Type.Intersect([localBash.outputSchema!, finished])]),
 		promptGuidelines: [
 			...(localBash.promptGuidelines ?? []),
-			"Bash returns {status:'running',id} after waitSec (default 30; 0 backgrounds immediately) or user steering. Await launch. Jobs report automatically; don't poll. Use tools.jobs__wait({id}) only if a script needs the result.",
+			"Await bash launch. Bash returns {status:'running',id} after waitSec (default 30, max 240; 0 backgrounds immediately) or user steering. Jobs report automatically and start a new turn if idle. If only waiting remains, give a progress update and end your turn. Don't poll or loop around waits. Use tools.jobs__wait({id}) only if a script needs the result directly.",
 			"Use bash with awsProfile for AWS CLI, SDKs or DuckDB S3 (credential_chain). Never print credentials or dump the environment.",
 		],
 		async execute(id, params, signal, onUpdate, ctx) {

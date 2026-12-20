@@ -8,7 +8,7 @@ type Result = AgentToolResult<BashToolDetails | undefined>;
 type Run = (signal: AbortSignal, update: (result: Result) => void) => Promise<Result>;
 const DEFAULT_WAIT = 30;
 export const waitSec = Type.Optional(Type.Number({
-	minimum: 0, maximum: 240, description: "Foreground seconds (default 30, 0 returns immediately). Independent of command timeout.",
+	minimum: 0, maximum: 240, description: "Foreground seconds (default 30, max 240; 0 returns immediately). Independent of command timeout.",
 }));
 const status = Type.Union([Type.Literal("completed"), Type.Literal("failed")]);
 export const running = Type.Object({ status: Type.Literal("running"), id: Type.String() });
@@ -219,7 +219,7 @@ export class BashJobs {
 	private registerTools() {
 		const common = {
 			exposure: "codemode" as const,
-			namespace: { name: "jobs", description: "Session bash jobs. Completion is automatic; don't poll. Use wait only when a script needs the result." },
+			namespace: { name: "jobs", description: "Session bash jobs. Completion starts a new turn if idle. End your turn rather than polling or looping around waits." },
 		};
 		const id = Type.String();
 		this.pi.registerTool({
@@ -239,7 +239,7 @@ export class BashJobs {
 			},
 		});
 		this.pi.registerTool({
-			...common, name: "jobs__wait", label: "jobs.wait", description: "Return the final snapshot without consuming it, or {status: 'running', id} on wait expiry or steering. Cancelling only ends this wait.",
+			...common, name: "jobs__wait", label: "jobs.wait", description: "Wait only if a script needs the final snapshot directly. The snapshot is not consumed. On expiry or user steering, returns {status: 'running', id}. Return control to the agent instead of retrying; completion is reported automatically. Cancelling ends only this wait.",
 			parameters: Type.Object({ id, waitSec }), outputSchema: Type.Union([running, snapshot]),
 			execute: async (_, params, signal, _update, ctx) => this.wait(this.get(params.id),
 				this.steeringPending && ctx.hasPendingMessages() ? 0 : params.waitSec ?? DEFAULT_WAIT, signal),
