@@ -179,6 +179,8 @@
       "~/.local/share/hotel",
       "~/.local/share/nvim",
       "~/.local/state/nvim",
+      "~/.local/share/mise",
+      "~/.local/state/mise",
       "~/.moon",
       "~/.npm",
       "~/.pi",
