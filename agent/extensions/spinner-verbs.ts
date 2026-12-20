@@ -19,8 +19,12 @@ export default function (pi: ExtensionAPI) {
 
   let bag: string[] = [];
   let last: string | undefined;
+  let nextChangeAt = 0;
   pi.on("turn_start", (_, ctx) => {
     if (ctx.mode !== "tui") return;
+    const now = performance.now();
+    if (now < nextChangeAt) return;
+
     if (!bag.length) {
       bag = [...verbs];
       for (let i = bag.length - 1; i > 0; i--) {
@@ -32,5 +36,6 @@ export default function (pi: ExtensionAPI) {
     }
     last = bag.pop();
     ctx.ui.setWorkingMessage(last);
+    nextChangeAt = now + 5_000;
   });
 }
