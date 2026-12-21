@@ -1,0 +1,20 @@
+#!/bin/sh
+# prepare-commit-msg: $1 is the message file, $2 its optional source.
+set -eu
+[ -n "${PI_MODEL_NAME:-}" ] || exit 0
+case "${2:-}" in
+  merge|squash) exit 0 ;;
+esac
+
+# Replayed commits and explicit -m merges can also have source "message".
+git_dir=$(git rev-parse --absolute-git-dir)
+for state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply sequencer; do
+  [ ! -e "$git_dir/$state" ] || exit 0
+done
+
+# Keep the original model on amend, even after switching models.
+if git interpret-trailers --parse "$1" | grep -Eiq '^Co-authored-by: .*<pi-agent@jackrose\.co\.nz>$'; then
+  exit 0
+fi
+
+git interpret-trailers --in-place --trailer "Co-Authored-By: Pi ($PI_MODEL_NAME) <pi-agent@jackrose.co.nz>" "$1"

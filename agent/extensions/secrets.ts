@@ -30,7 +30,6 @@
 // Map: env var name -> keychain generic-password service name.
 import type { ExtensionAPI, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 
 type JsonValue = NonNullable<ToolResultEvent["structuredContent"]> | null;
 
@@ -105,11 +104,4 @@ export default function (pi: ExtensionAPI) {
     }
     if (changed) return { content, structuredContent };
   });
-
-  // Point git at a standalone sandbox config (https + gh credential helper, no
-  // ~/.ssh needed) and attribute commits to the agent as committer while the
-  // human above stays the author. `??=` so launch-time overrides win.
-  process.env.GIT_CONFIG_GLOBAL ??= join(import.meta.dirname, "../gitconfig");
-  process.env.GIT_COMMITTER_NAME ??= "pi";
-  process.env.GIT_COMMITTER_EMAIL ??= "pi-agent@jackrose.co.nz";
 }

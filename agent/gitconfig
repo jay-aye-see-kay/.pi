@@ -1,13 +1,16 @@
 # Pi agent sandbox git config, pointed to by GIT_CONFIG_GLOBAL (set in
-# agent/extensions/secrets.ts). Standalone by design: the system config at
+# agent/extensions/git-attribution.ts). Standalone by design: the system config at
 # ~/.config/git/config is intentionally NOT included, so no aliases, nix
 # pager paths, or the personal https->ssh rewrite leak into agent sessions.
 #
 # Auth is https + the read/write PAT via gh's credential helper, so git never
 # needs ~/.ssh (which stays blocked in the sandbox). The [url] block rewrites
 # ssh remotes to https so repos cloned with git@github.com: URLs still work.
-#
-# Commits: author = user below; committer = pi (via GIT_COMMITTER_* env).
+
+# Git 2.54+ runs this alongside the repository's own hooks.
+[hook "pi-attribution"]
+	event = prepare-commit-msg
+	command = ~/.pi/agent/hooks/pi-attribution
 
 [user]
 	name = Jack Rose
