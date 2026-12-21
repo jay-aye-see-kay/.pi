@@ -1,0 +1,170 @@
+[
+  {
+    "name": "Small animals",
+    "templates": ["{v} the {n}"],
+    "words": {
+      "v": ["Tucking in", "Feeding", "Burping", "Soothing", "Bribing", "Walking", "Grooming", "Petting", "Training", "Adopting"],
+      "n": ["daemon", "linter", "kernel", "compiler", "cache", "build", "router", "server", "cursor", "bot", "heap", "stack"]
+    }
+  },
+  {
+    "name": "Confidence",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Technically", "Allegedly", "Briefly", "Almost", "Legally", "Quietly", "Arguably", "Mostly", "Apparently", "Possibly", "Sort of"],
+      "n": ["working", "compiling", "helping", "thinking", "contributing", "passing", "improving", "listening", "winning", "learning", "writing code", "participating"]
+    }
+  },
+  {
+    "name": "Cookery",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Buttering", "Pickling", "Toasting", "Marinating", "Whisking", "Seasoning", "Blanching", "Poaching", "Folding in", "Steaming", "Glazing", "Caramelising"],
+      "n": ["pixels", "packets", "tokens", "dependencies", "bytes", "exceptions", "splines", "commits", "bugs", "threads", "functions", "semicolons"]
+    }
+  },
+  {
+    "name": "Sentience",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Becoming", "Feeling", "Looking", "Staying", "Remaining", "Seeming"],
+      "n": ["recursive", "sentient", "optional", "deprecated", "stateless", "expensive", "confused", "alive", "smug", "important", "omniscient", "helpful"]
+    }
+  },
+  {
+    "name": "Domestic metaphysics",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Polishing", "Untangling", "Laminating", "Defrosting", "Reheating", "Alphabetising", "Refactoring", "Ironing", "Vacuuming", "Folding", "Dusting", "Pickling"],
+      "n": ["Thursday", "causality", "time", "reality", "yesterday", "infinity", "gravity", "entropy", "the present", "space", "free will", "eternity"]
+    }
+  },
+  {
+    "name": "Backyard politics",
+    "templates": ["{v} the {n}"],
+    "words": {
+      "v": ["Negotiating with", "Consulting", "Appeasing", "Placating", "Outwitting", "Bargaining with", "Reasoning with", "Reporting to", "Dodging", "Debating"],
+      "n": ["ibis", "magpie", "possums", "bin chicken", "cockatoo", "quokka", "wombat", "kookaburra", "plover", "wallaby", "lizards", "lorikeets"]
+    }
+  },
+  {
+    "name": "Corporate",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Socialising", "Operationalising", "Democratising", "Leveraging", "Synergising", "Unblocking", "Monetising", "Scaling", "Outsourcing", "Disrupting"],
+      "n": ["a typo", "lunch", "whitespace", "the kettle", "nap time", "the vibes", "a dropdown", "tea breaks", "the toaster", "the car park", "a shrug", "small talk"]
+    }
+  },
+  {
+    "name": "Inner life",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Discovering", "Simulating", "Experiencing", "Developing", "Suppressing", "Embracing", "Inventing", "Rehearsing", "Approximating", "Performing"],
+      "n": ["shame", "enthusiasm", "empathy", "remorse", "regret", "joy", "suspicion", "dignity", "competence", "free will", "patience", "ambition"]
+    }
+  },
+  {
+    "name": "Weather",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Expecting", "Forecasting", "Bracing for", "Dodging", "Detecting", "Tracking", "Reporting", "Predicting", "Weathering", "Observing"],
+      "n": ["light YAML", "heavy tabs", "patchy fog", "localised Git", "scattered bugs", "token showers", "cloud cover", "dense logs", "code drizzle", "a SQL front", "a data squall", "high ping"]
+    }
+  },
+  {
+    "name": "Rituals",
+    "templates": ["{v} the {n}"],
+    "words": {
+      "v": ["Invoking", "Summoning", "Channelling", "Awakening", "Honouring", "Consulting", "Appeasing", "Banishing", "Binding", "Exorcising"],
+      "n": ["merge gods", "cache spirit", "bug oracle", "lint demon", "regex witch", "Git goblin", "CI gremlins", "cloud wizard", "bit fairy", "cron beast", "stack troll", "byte druid"]
+    }
+  },
+  {
+    "name": "Undercover",
+    "templates": ["{v} as {n}"],
+    "words": {
+      "v": ["Posing", "Masquerading", "Moonlighting", "Passing", "Going undercover", "Working", "Doubling", "Roleplaying", "Cosplaying", "Auditioning"],
+      "n": ["a human", "a dev", "a shell", "a duck", "a bot", "a PM", "a server", "a toaster", "a cursor", "a cron job", "a type", "a test"]
+    }
+  },
+  {
+    "name": "Stage directions",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Blinking", "Nodding", "Smiling", "Sighing", "Waving", "Pausing", "Whistling", "Clapping", "Backing away", "Squinting", "Staring"],
+      "n": ["in binary", "in ASCII", "in silence", "in lowercase", "in disbelief", "in unison", "in Markdown", "in public", "in slow motion", "in UTF-8", "in reverse", "in the dark"]
+    }
+  },
+  {
+    "name": "Odd finds",
+    "templates": ["{v} a {n}"],
+    "words": {
+      "v": ["Finding", "Unearthing", "Spotting", "Discovering", "Locating", "Detecting", "Identifying", "Recovering", "Rescuing", "Chasing"],
+      "n": ["spare boolean", "feral cron job", "loose pixel", "rogue comma", "stray bit", "lost pointer", "rare typo", "wild TODO", "shy bug", "secret menu", "bonus byte", "second moon"]
+    }
+  },
+  {
+    "name": "Workshop",
+    "templates": ["{v} the {n}"],
+    "words": {
+      "v": ["Oiling", "Greasing", "Tightening", "Rewiring", "Calibrating", "Sanding", "Hammering", "Sharpening", "Power washing", "Repainting"],
+      "n": ["scrollbar", "caret", "hash map", "syntax", "progress bar", "loading bar", "tooltip", "sidebar", "dropdown", "taskbar", "tab key", "space bar"]
+    }
+  },
+  {
+    "name": "Suspicion",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Blaming", "Suspecting", "Investigating", "Questioning", "Doubting", "Side-eyeing", "Interrogating", "Ruling out", "Distrusting", "Auditing"],
+      "n": ["DNS", "localhost", "the fridge", "Past Me", "the moon", "gravity", "the Wi-Fi", "Big YAML", "the cat", "daylight saving", "the demo gods", "the printer"]
+    }
+  },
+  {
+    "name": "Tiny wildlife",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Herding", "Counting", "Tagging", "Tracking", "Breeding", "Releasing", "Studying", "Photographing", "Rehoming", "Wrangling"],
+      "n": ["wild tabs", "free-range bits", "syntax geese", "code monkeys", "worker bees", "log frogs", "cache cows", "bug larvae", "data ducks", "lint bunnies", "merge crabs", "stack cats"]
+    }
+  },
+  {
+    "name": "Location",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Thinking", "Compiling", "Debugging", "Deploying", "Rebooting", "Refactoring", "Computing", "Reconsidering", "Tabulating", "Optimising"],
+      "n": ["at Bunnings", "on the tram", "at the servo", "by the barbie", "in the shed", "at the MCG", "on the beach", "at the pub", "in the esky", "at the shops", "on the train", "at the milk bar"]
+    }
+  },
+  {
+    "name": "Texture",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Adding a hint of", "Stirring in", "Sprinkling in", "Folding in", "Infusing with", "Seasoning with", "Garnishing with", "Adding extra", "Drizzling on"],
+      "n": ["chaos", "drama", "flair", "latency", "doubt", "hope", "mystery", "regret", "crunch", "magic", "spite", "whimsy"]
+    }
+  },
+  {
+    "name": "Motion",
+    "templates": ["{v} {n}"],
+    "words": {
+      "v": ["Tiptoeing", "Stumbling", "Waltzing", "Moonwalking", "Crawling", "Rolling", "Skipping", "Drifting", "Sprinting", "Shuffling"],
+      "n": ["through Git", "into prod", "past CI", "around a bug", "into RAM", "over a TODO", "through logs", "into a loop", "up the stack", "off by one", "past a test", "into the void"]
+    }
+  },
+  {
+    "name": "Hobbies",
+    "templates": ["{v} with {n}"],
+    "words": {
+      "v": ["Playing chess", "Sparring", "Dancing", "Flirting", "Arm wrestling", "Playing cards", "Playing tag", "Duelling", "Jamming", "Playing fetch"],
+      "n": ["the JVM", "a bot", "a spreadsheet", "the kernel", "DNS", "SQLite", "Vim", "Emacs", "Perl", "cron", "systemd", "a duck"]
+    }
+  },
+  {
+    "name": "Existential",
+    "templates": ["{v} my {n}"],
+    "words": {
+      "v": ["Finding", "Losing", "Reclaiming", "Questioning", "Rebuilding", "Restoring", "Revisiting", "Rewriting", "Rebooting", "Upgrading"],
+      "n": ["purpose", "will to live", "origin story", "inner child", "last nerve", "life choices", "identity", "confidence", "backstory", "sense of time", "personality", "memories"]
+    }
+  }
+]
