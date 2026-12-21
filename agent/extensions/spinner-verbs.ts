@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 
 type Pattern = { templates: string[]; words: Record<string, string[]> };
+type PoolConfig = { weight: number } & ({ patterns: Pattern[] } | { phrases: string[] });
 type Pool = { name: string; weight: number; phrases: string[] };
 
 function expand(patterns: Pattern[]): string[] {
@@ -32,13 +33,13 @@ export function loadPools(): Pool[] {
   }
 
   try {
-    const data = JSON.parse(readFileSync(new URL("../spinner-verbs.json", import.meta.url), "utf8"));
-    add("original", 20, data.original);
-    add("short", 35, expand(data.short));
-    add("jokes", 25, expand(data.jokes));
-    add("real", 10, data.real);
-    add("invented", 5, data.invented);
-    add("technical", 5, data.technical);
+    const data: Record<string, PoolConfig> = JSON.parse(
+      readFileSync(new URL("../spinner-verbs.json", import.meta.url), "utf8"),
+    );
+    for (const [name, pool] of Object.entries(data)) {
+      if (!Number.isFinite(pool.weight) || pool.weight <= 0) continue;
+      add(name, pool.weight, "patterns" in pool ? expand(pool.patterns) : pool.phrases);
+    }
   } catch {
     // Leave Pi's default spinner in place if the vocabulary can't be loaded.
     return [];
