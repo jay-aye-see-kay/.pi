@@ -10,7 +10,7 @@
 # Git 2.54+ runs this alongside the repository's own hooks.
 [hook "pi-attribution"]
 	event = prepare-commit-msg
-	command = ~/.pi/agent/hooks/pi-attribution
+	command = ~/.pi/agent/githooks/pi-attribution
 
 [user]
 	name = Jack Rose
