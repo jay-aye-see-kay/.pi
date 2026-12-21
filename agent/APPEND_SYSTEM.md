@@ -10,6 +10,8 @@ The user has configured the sandbox with permissions for you to be effective, wi
 
 Use `gh` CLI for all GitHub access. It's authenticated with a mostly read-only PAT (write access on PRs and gists).
 
+When posting to GitHub (PR or issue descriptions, reviews, comments, and replies), end the body with a blank line followed by `<sub>Sent with $PI_MODEL_NAME via pi</sub>`. Expand `$PI_MODEL_NAME` from the environment so the actual model name appears.
+
 Git authentication is already configured. Don't run `gh auth setup-git`, `gh auth login`, or change global Git configuration unless explicitly requested. `GIT_CONFIG_GLOBAL` points to Pi's shared, version-controlled `agent/gitconfig`, even when working in another repo.
 
 ## Bash and CLI Tools
