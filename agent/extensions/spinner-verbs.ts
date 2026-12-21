@@ -4,16 +4,6 @@ import { readFileSync } from "node:fs";
 type Pattern = { templates: string[]; words: Record<string, string[]> };
 type Pool = { name: string; weight: number; phrases: string[] };
 
-function readData(file: string) {
-  try {
-    const data = JSON.parse(readFileSync(new URL(`../spinner-${file}.json`, import.meta.url), "utf8"));
-    return file === "short" || file === "jokes" ? expand(data) : data;
-  } catch {
-    // A missing or malformed file shouldn't disable the other vocabularies.
-    return undefined;
-  }
-}
-
 function expand(patterns: Pattern[]): string[] {
   return patterns.flatMap(({ templates, words }) => templates.flatMap(template => {
     let phrases = [template];
@@ -22,7 +12,7 @@ function expand(patterns: Pattern[]): string[] {
       const choices = words[slot.slice(1, -1)];
       phrases = phrases.flatMap(p => choices.map(choice => p.replaceAll(slot, choice)));
     }
-    return phrases.filter(p => p.length <= 30);
+    return phrases;
   }));
 }
 
@@ -41,13 +31,18 @@ export function loadPools(): Pool[] {
     if (phrases.length) pools.push({ name, weight, phrases });
   }
 
-  add("original", 30, readData("verbs"));
-  add("short", 35, readData("short"));
-  add("jokes", 15, readData("jokes"));
-  const words = readData("words");
-  add("real", 10, words?.real);
-  add("invented", 5, words?.invented);
-  add("technical", 5, words?.technical);
+  try {
+    const data = JSON.parse(readFileSync(new URL("../spinner-verbs.json", import.meta.url), "utf8"));
+    add("original", 20, data.original);
+    add("short", 35, expand(data.short));
+    add("jokes", 25, expand(data.jokes));
+    add("real", 10, data.real);
+    add("invented", 5, data.invented);
+    add("technical", 5, data.technical);
+  } catch {
+    // Leave Pi's default spinner in place if the vocabulary can't be loaded.
+    return [];
+  }
   return pools;
 }
 
