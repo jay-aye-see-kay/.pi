@@ -35,13 +35,22 @@ type JsonValue = NonNullable<ToolResultEvent["structuredContent"]> | null;
 
 const SECRETS: Record<string, string> = {
   GITHUB_TOKEN: "pi-github-token",
-  // Personal-account PAT (jay-aye-see-kay repos, e.g. this ~/.pi repo). Kept in
-  // its own var, NOT GH_TOKEN/GITHUB_TOKEN, so it only surfaces via the
-  // path-scoped git credential helper in agent/gitconfig for
-  // github.com/jay-aye-see-kay/* remotes. gh's default stays the cultureamp token.
+  // gh selects by session origin; Git selects independently by remote URL.
   GITHUB_PERSONAL_TOKEN: "pi-github-personal-token",
   BUILDKITE_API_TOKEN: "pi-buildkite-token",
 };
+
+function hasPersonalOrigin(cwd: string): boolean {
+  try {
+    // Unlike --show-toplevel, this also works in a bare worktree parent.
+    const origin = execFileSync("git", ["remote", "get-url", "origin"], {
+      cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)jay-aye-see-kay\/[^/]+$/i.test(origin);
+  } catch {
+    return false; // Not a repository or no origin.
+  }
+}
 
 function readKeychain(service: string): string | undefined {
   try {
@@ -73,6 +82,14 @@ export default function (pi: ExtensionAPI) {
     const value = readKeychain(service);
     if (value) process.env[envVar] = value;
   }
+
+  pi.on("session_start", (_event, ctx) => {
+    const personal = process.env.GITHUB_PERSONAL_TOKEN;
+    // Preserve an explicit gh override, but clear our own on session changes.
+    if (!personal || (process.env.GH_TOKEN && process.env.GH_TOKEN !== personal)) return;
+    if (hasPersonalOrigin(ctx.cwd)) process.env.GH_TOKEN = personal;
+    else delete process.env.GH_TOKEN; // gh falls back to GITHUB_TOKEN
+  });
 
   // Redact secret values from tool results (defense in depth: stops accidental
   // leaks like `env`, not deliberate exfiltration). Nested calls (codemode ->

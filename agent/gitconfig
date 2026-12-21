@@ -25,7 +25,8 @@
 	helper = ""
 
 [credential "https://github.com"]
-	helper = !gh auth git-credential
+	# gh may default to personal in this session. Select by remote instead.
+	helper = !GH_TOKEN=$GITHUB_TOKEN gh auth git-credential
 
 # Personal repos use a personal-account PAT instead of the cultureamp token.
 # useHttpPath makes git match on the repo path, so this only applies to
