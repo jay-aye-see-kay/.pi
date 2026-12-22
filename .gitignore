@@ -20,3 +20,7 @@ node_modules
 
 # coach state (sensitive work content)
 /coach/
+
+# written into Claude Code mods by the engine
+/claude-mods/*/.claude-plugin/types/
+/claude-mods/*/tsconfig.json
