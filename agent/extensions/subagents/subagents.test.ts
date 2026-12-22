@@ -31,6 +31,8 @@ const {
   createInitialSessionFile,
   formatActivityWindow,
   parsePersistedSession,
+  readActiveLock,
+  releaseLock,
   writeLock,
 } = await import("./history");
 const { SubagentManager } = await import("./manager");
@@ -638,6 +640,56 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
     }
   });
 
+  it("provides synchronous exclusive access only to inactive sessions owned by this parent", async () => {
+    const env = setupManager();
+    try {
+      const { id } = await env.manager.start({ prompt: "finished" });
+      await env.manager.wait({ id });
+      const bucket = join(env.agentDir, "subagent-sessions", "parent-session-1");
+
+      const result = env.manager.withInactiveSession(id, (file) => {
+        assert.ok(existsSync(file));
+        assert.deepEqual(readActiveLock(bucket, id)?.pid, process.pid);
+        return file;
+      });
+      assert.equal(typeof result, "string");
+      assert.equal(readActiveLock(bucket, id), null);
+
+      writeLock(bucket, id, { pid: process.pid, runId: "other-runtime", startedAt: Date.now() });
+      assert.throws(
+        () => env.manager.withInactiveSession(id, () => undefined),
+        /still has an active process/,
+      );
+      releaseLock(bucket, id, "other-runtime");
+
+      assert.throws(
+        () => env.manager.withInactiveSession(id, () => { throw new Error("callback failed"); }),
+        /callback failed/,
+      );
+      assert.equal(readActiveLock(bucket, id), null);
+
+      createInitialSessionFile(
+        join(env.agentDir, "subagent-sessions", "another-parent"),
+        "sub-owned-outside",
+        env.parentCwd,
+      );
+      assert.throws(
+        () => env.manager.withInactiveSession("sub-owned-outside", () => undefined),
+        /not found in this parent session/,
+      );
+
+      const running = await env.manager.start({ prompt: "HOLD" });
+      assert.throws(
+        () => env.manager.withInactiveSession(running.id, () => undefined),
+        /already running/,
+      );
+      await env.manager.stop(running);
+    } finally {
+      await env.manager.shutdown();
+      rmSync(env.root, { recursive: true, force: true });
+    }
+  });
+
   it("preserves the last result when a resume prompt does not start a run", async () => {
     const env = setupManager();
     try {
@@ -892,7 +944,7 @@ describe("SubagentManager end-to-end offline RPC lifecycle", () => {
 });
 
 describe("extension registration and no-recursion guard", () => {
-  it("registers 8 codemode tools in parent and nothing in child (PI_SUBAGENT=1)", () => {
+  it("registers delegation and inactive session access only in the parent", () => {
     const prevSub = process.env.PI_SUBAGENT;
     const prevDepth = process.env.PI_SUBAGENT_DEPTH;
     try {
@@ -904,9 +956,10 @@ describe("extension registration and no-recursion guard", () => {
       registerSubagentsExtension({
         registerTool: (t: any) => {
           assert.equal(t.exposure, "codemode");
-          assert.equal(t.namespace?.name, "agents");
+          assert.equal(t.namespace?.name, t.name.split("__")[0]);
           parentTools.push(t.name);
         },
+        events: { on: (name: string) => parentEvents.push(name) },
         on: (ev: string) => {
           parentEvents.push(ev);
           return () => {};
@@ -923,14 +976,16 @@ describe("extension registration and no-recursion guard", () => {
         "agents__stop",
         "agents__wait",
       ]);
+      assert.ok(parentEvents.includes("subagents:with-inactive-session"));
       assert.ok(parentEvents.includes("before_agent_start"));
       assert.ok(parentEvents.includes("session_shutdown"));
 
-      // Child process must register nothing
+      // Children can manage context but cannot delegate.
       process.env.PI_SUBAGENT = "1";
       const childTools: string[] = [];
       const childEvents: string[] = [];
       registerSubagentsExtension({
+        events: { on: (name: string) => childEvents.push(name) },
         registerTool: (t: any) => childTools.push(t.name),
         on: (ev: string) => {
           childEvents.push(ev);

@@ -435,6 +435,36 @@ export class SubagentManager {
     }
   }
 
+  withInactiveSession<T>(id: string, fn: (file: string) => T): T {
+    const validatedId = validateSessionId(id);
+    const bucket = this.bucketDir;
+    const sessionFile = findParentSessionFile(bucket, validatedId);
+    if (!sessionFile) {
+      throw new Error(
+        `Agent '${validatedId}' not found in this parent session. Only children owned by the current parent session can be accessed.`,
+      );
+    }
+
+    // Keep this synchronous, exclusive access consistent with resume's single-writer checks.
+    if (this.liveRuns.has(validatedId) || this.startingAgents.has(validatedId)) {
+      throw new Error(`Agent '${validatedId}' is already running. Only one run may write to a session at a time.`);
+    }
+    const existingLock = readActiveLock(bucket, validatedId);
+    if (existingLock) {
+      throw new Error(
+        `Agent '${validatedId}' still has an active process (pid ${existingLock.pid}). Wait for it to exit before accessing its session.`,
+      );
+    }
+
+    const runId = randomUUID();
+    writeLock(bucket, validatedId, { pid: process.pid, runId, startedAt: Date.now() });
+    try {
+      return fn(sessionFile);
+    } finally {
+      releaseLock(bucket, validatedId, runId);
+    }
+  }
+
   async wait(params: { id: string }, signal?: AbortSignal): Promise<AgentResult> {
     const id = validateSessionId(params.id);
 

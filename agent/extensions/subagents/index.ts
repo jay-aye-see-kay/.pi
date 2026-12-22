@@ -162,6 +162,14 @@ export default function (pi: ExtensionAPI) {
     return manager;
   }
 
+  // Optional synchronous access for other extensions. The callback runs under the session lock.
+  pi.events.on("subagents:with-inactive-session", data => {
+    if (manager) {
+      const request = data as { access?: SubagentManager["withInactiveSession"] };
+      request.access = manager.withInactiveSession.bind(manager);
+    }
+  });
+
   pi.on("session_start", (_event, ctx) => {
     const cfg = readSubagentModels();
     if (cfg.status === "invalid") {
