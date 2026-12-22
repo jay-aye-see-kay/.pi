@@ -41,25 +41,13 @@ import {
 } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { claudeEnv, STRIP_ENV } from "./lib/claude-env";
 
 const execFileAsync = promisify(execFile);
 
 type JsonValue = NonNullable<ToolResultEvent["structuredContent"]> | null;
 
 const TIMEOUT_MS = 120_000;
-
-// Credential-ish vars pi or its extensions may hold; claude must not inherit them.
-const STRIP_ENV = [
-  "GITHUB_TOKEN",
-  "GITHUB_PERSONAL_TOKEN",
-  "GH_TOKEN",
-  "BUILDKITE_API_TOKEN",
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "PI_CLAUDE_OAUTH_TOKEN",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "CLAUDE_CONFIG_DIR", // must use the default dir, where the real login lives
-];
 
 const LOGIN_HINT = "Claude Code isn't logged in: run `claude`, then `/login`, in a normal terminal.";
 
@@ -85,8 +73,7 @@ async function runClaude(opts: {
   env?: Record<string, string>;
   signal?: AbortSignal;
 }): Promise<ClaudeRun> {
-  const env: NodeJS.ProcessEnv = { ...process.env, ...opts.env };
-  for (const k of STRIP_ENV) delete env[k];
+  const env = claudeEnv(opts.env);
 
   const args = [
     "-p", opts.prompt,
