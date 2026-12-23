@@ -3,20 +3,20 @@
   "lastChangelogVersion": "1.11.0",
   "theme": "light",
   "defaultProvider": "github-copilot",
-  "defaultModel": "gpt-6.3-astra",
+  "defaultModel": "claude-opus-5.6",
   "defaultThinkingLevel": "medium",
   "enabledModels": [
-    "github-copilot/claude-opus-5.5",
+    "github-copilot/claude-opus-5.6",
     "github-copilot/gpt-6.3-astra",
     "github-copilot/gemini-4-neon",
-    "anthropic/claude-fable-5-2",
-    "anthropic/claude-opus-5-5"
+    "anthropic/claude-fable-5-2"
   ],
   "subagentModels": {
-    "github-copilot/gpt-6-luna": "default. fast, cheap. scoped grunt work: search/locate, single-fact lookups, summarising logs or diffs, mechanical edits, running tests and triaging. keep tasks tight.",
-    "github-copilot/gpt-6.1-terra": "mid tier, fast. more than a lookup but not top-model-hard: multi-step exploration, moderate refactors, code review on a contained change, digesting a big artifact. escalate to opus/sol only if it struggles.",
-    "github-copilot/claude-opus-5.5": "top tier for open-ended hard problems: gnarly debugging, design tradeoffs, reviewing a diff for failure cases, judgement on underspecified questions. broad reasoner. slow, expensive.",
-    "github-copilot/gemini-4-neon": "top tier, similar quality to opus 5.5 but different model family and 'personality' so good for reviews and second opinions"
+    "github-copilot/gpt-6.2-sol": "default implementer for most coding work",
+    "github-copilot/gpt-6-luna": "cheapest and fastest; lookups and tightly scoped work",
+    "github-copilot/claude-opus-5.6": "very capable; reviews, second opinions, hard problems",
+    "github-copilot/gpt-6.3-astra": "very capable; reviews, second opinions, hard problems",
+    "github-copilot/gemini-4-neon": "very capable; reviews, second opinions, hard problems"
   },
   "skills": [
     "~/.claude/skills",
